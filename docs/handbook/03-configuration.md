@@ -7,7 +7,7 @@ Do these once before the first deployment.
 1. **Model access.** The deployment account must have access to the configured model in Amazon
    Bedrock. Some models are not open to every account, and the first use of a provider's models
    in an account may need a one-time step. Check in the Bedrock console's model catalog.
-2. **Allowed regions.** The inference profile `us.openai.gpt-6-luna` sends each request to one of
+2. **Allowed regions.** The inference profile `us.openai.gpt-6.2-sol` sends each request to one of
    several United States regions, usually `us-east-1`, `us-east-2` and `us-west-2`. The
    organization's region restrictions must allow Bedrock model invocation in all of them.
 3. **Transaction Search.** Enable CloudWatch Transaction Search in the deployment account and
@@ -40,7 +40,7 @@ was set on this repository when it was created.
 | `ContainerOrg` | Repository owner slug | First part of the image repository name |
 | `ContainerImage` | Repository name slug | Second part of the image repository name |
 | `ContainerTag` | Commit SHA | Image tag to run |
-| `ModelId` | `us.openai.gpt-6-luna` | Bedrock inference profile the agent uses |
+| `ModelId` | `us.openai.gpt-6.2-sol` | Bedrock inference profile the agent uses |
 | `ReasoningEffort` | `default` | How much the model reasons before answering |
 | `MaxPromptChars` | `16000` | Longest prompt the agent accepts. Raised from the default so a Slack thread's earlier messages fit. It applies to every caller of the agent. |
 | `Hostname` | `hldie.agents.platform.serverlessops.io` | Hostname Slack sends events to |
@@ -66,7 +66,7 @@ settings that keep what people write out of traces. See
 
 `ModelId` has no default in `template.yaml`, so it must be set in `cfn-parameters.json`. It
 must be a United States inference profile ID, which starts with `us.`, such as
-`us.openai.gpt-6-luna`. Anything else is refused at deployment: global profiles can route to
+`us.openai.gpt-6.2-sol`. Anything else is refused at deployment: global profiles can route to
 regions the organization does not allow. The rest of the ID is not checked, so a mistyped
 value deploys and then fails at the first request.
 

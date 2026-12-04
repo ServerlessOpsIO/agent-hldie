@@ -17,7 +17,7 @@ Needs AWS credentials that can invoke the model.
 
 ```bash
 cd src/agent
-MODEL_ID=us.openai.gpt-6-luna pipenv run python main.py
+MODEL_ID=us.openai.gpt-6.2-sol pipenv run python main.py
 ```
 
 In another terminal:

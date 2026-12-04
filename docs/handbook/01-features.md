@@ -9,7 +9,7 @@
   kind of session is about. The project starts with none: until one is added, the persona
   is the agent's whole prompt.
 - A model on Amazon Bedrock, chosen by the `ModelId` deployment parameter. It is set to
-  `us.openai.gpt-6-luna` in `cfn-parameters.json`.
+  `us.openai.gpt-6.2-sol` in `cfn-parameters.json`.
 - A reasoning effort setting, `ReasoningEffort`, for how much the model reasons before it
   answers. It is set to `default`; `default` leaves the choice to the model.
 - Input checks before the model is called: empty prompts and prompts over `MaxPromptChars`

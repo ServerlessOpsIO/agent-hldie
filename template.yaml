@@ -43,7 +43,7 @@ Parameters:
     Type: String
     Description: >-
       Amazon Bedrock inference profile ID the agent uses. It must be a United
-      States profile, which starts with "us."; ex. us.openai.gpt-6-luna
+      States profile, which starts with "us."; ex. us.openai.gpt-6.2-sol
     AllowedPattern: '^us\.[a-zA-Z0-9.:_-]+$'
     ConstraintDescription: >-
       must be a United States inference profile ID starting with "us.". Global
