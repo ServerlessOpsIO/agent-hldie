@@ -1,0 +1,14 @@
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: agent-hldie
+  description: Agent for leading engineers in developing an HLD for their software
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-hldie
+    backstage.io/techdocs-ref: dir:.
+spec:
+  type: ai-agent
+  lifecycle: production
+  owner: group:00gjdgxs1ur6lsu
+  system: system:engineering-agents

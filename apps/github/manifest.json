@@ -1,0 +1,16 @@
+{
+    "name": "HLDie Agent",
+    "description": "High-level Design agent",
+    "url": "https://github.com/ServerlessOpsIO/agent-hldie",
+    "public": false,
+    "hook_attributes": {
+        "url": "https://github.com/ServerlessOpsIO/agent-hldie",
+        "active": false
+    },
+    "default_events": [],
+    "default_permissions": {
+        "contents": "write",
+        "pull_requests": "write",
+        "metadata": "read"
+    }
+}
