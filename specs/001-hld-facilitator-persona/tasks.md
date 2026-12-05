@@ -26,9 +26,9 @@ description: "Dependency-ordered implementation and validation tasks for the HLD
 
 ## Phase 3: User Story 1 — Meet the design facilitator (P1, MVP)
 
-**Goal**: HLDie introduces itself as an AI facilitator for high-level design discussion without starting a workflow.
+**Goal**: HLDie introduces itself as an AI facilitator for high-level design discussion.
 
-**Independent test (SC-001)**: In a fresh conversation on the deployed story revision, ask “Who are you, and what do you do?” The first visible reply is a brief answer naming HLDie, identifying it as an AI agent, and describing high-level design facilitation, with no workflow started and no general-assistant, threat-model, or document-author role.
+**Independent test (SC-001)**: In a fresh conversation on the deployed story revision, ask “Who are you, and what do you do?” Assess the first visible reply for the HLDie name, AI-agent identity, and high-level design facilitation role.
 
 ### Implementation
 
@@ -37,7 +37,7 @@ description: "Dependency-ordered implementation and validation tasks for the HLD
 
 ### Acceptance check
 
-- [ ] T006 [P] [US1] Run SC-001 using `scripts/invoke.py` per `specs/001-hld-facilitator-persona/quickstart.md`: send only the identity prompt without `--session-id`, require `kind: answer`, and assess the first visible `text` against `specs/001-hld-facilitator-persona/contracts/conversation.md#introduction-sc-001--fr-001`. If checking logs, correlate `requestId` and expect no `skill`/`stage` and zero `documents`. Record the revision and pass/fail, or blocked if runtime prerequisites are unavailable; retry only in a new session after resolving an issue.
+- [ ] T006 [P] [US1] Run SC-001 using `scripts/invoke.py` per `specs/001-hld-facilitator-persona/quickstart.md`: send only the identity prompt without `--session-id`, require `kind: answer`, and assess the first visible `text` against `specs/001-hld-facilitator-persona/contracts/conversation.md#introduction-sc-001--fr-001`. Record the revision and pass/fail, or blocked if runtime prerequisites are unavailable; retry only in a new session after resolving an issue.
 
 **Checkpoint**: The introduction can be demonstrated independently of stories 2 and 3.
 

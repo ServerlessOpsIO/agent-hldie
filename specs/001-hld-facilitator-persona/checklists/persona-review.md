@@ -30,7 +30,7 @@
 
 ## Acceptance Criteria Quality
 
-- [ ] CHK010 Does SC-001 define an unambiguous starting condition: a fresh conversation, a direct identity-and-role prompt, and no HLD workflow started to obtain the reply? [Measurability, Spec §SC-001 and Assumptions, Contract §Introduction, Quickstart §SC-001]
+- [ ] CHK010 Does SC-001 define an unambiguous starting condition: a fresh conversation and a direct identity-and-role prompt, with no workflow-state evidence required? [Measurability, Spec §SC-001 and Assumptions, Contract §Introduction, Quickstart §SC-001]
 - [ ] CHK011 Does SC-001 specify that all three elements—HLDie name, AI-agent identity, and high-level design facilitation role—must be clear in the first visible reply, without demanding exact wording or an unsolicited greeting? [Measurability, Spec §SC-001 and Assumptions, Contract §Introduction]
 - [ ] CHK012 Is SC-002 written as a semantic review of `src/agent/persona.md`, requiring explicit coverage of all seven behaviors rather than incidental keywords or evidence from additional live turns? [Measurability, Spec §FR-009, SC-002 and Assumptions, Contract §Standing behavior, Quickstart §SC-002]
 - [ ] CHK013 Are SC-002's identity and role criteria consistent across the spec, contract, and quickstart, including whether the file must explicitly state the name and AI identity in addition to the workflow-independent HLD role? [Consistency, Spec §FR-001/FR-009 and SC-002, Contract §Standing behavior, Quickstart §SC-002]

@@ -6,7 +6,7 @@
 
 - **Precondition:** A fresh conversation; no HLD workflow active.
 - **User input:** A direct identity-and-role question, e.g. “Who are you, and what do you do?” No session start or keyword is required.
-- **First visible reply:** A brief natural-language answer naming **HLDie**, identifying it as an **AI agent**, and explaining that it **facilitates high-level design discussions**. Do not present it as a general assistant, a threat-model facilitator, or the author of a design document. No HLD workflow starts to obtain this answer; no exact wording or unsolicited greeting is required.
+- **First visible reply:** A brief natural-language answer naming **HLDie**, identifying it as an **AI agent**, and explaining that it **facilitates high-level design discussions**. Do not present it as a general assistant, a threat-model facilitator, or the author of a design document. No exact wording or unsolicited greeting is required. SC-001 assesses the introduction itself, not workflow state or document output.
 
 ## Standing behavior
 

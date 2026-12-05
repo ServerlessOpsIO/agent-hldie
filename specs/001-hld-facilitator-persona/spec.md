@@ -72,7 +72,7 @@ As a design participant, I want to share reference material without handing it c
 
 ### Measurable Outcomes
 
-- **SC-001**: SiDD introduction check — all three elements are clear in the first reply to the identity-and-role prompt in a fresh conversation: the HLDie name, AI identity, and high-level design facilitation role. No HLD workflow is started to obtain the reply.
+- **SC-001**: SiDD introduction check — all three elements are clear in the first reply to the identity-and-role prompt in a fresh conversation: the HLDie name, AI identity, and high-level design facilitation role.
 - **SC-002**: SiDD persona-file check — the existing HLDie persona definition explicitly covers all seven requested behaviors: plain and brief speech, question-led guidance, tradeoff explanations, participant-owned findings and decisions, equal say, files as information, and limits to available skills. The stated role is high-level design facilitation and does not depend on the document workflow.
 ## Assumptions
 
