@@ -26,7 +26,7 @@ As an engineering team member, I want HLDie to introduce itself as a facilitator
 
 **Acceptance Scenarios**:
 
-1. **Given** a fresh conversation with no HLD workflow active, **when** a participant asks who HLDie is and what it does, **then** its first reply names HLDie, identifies it as an AI agent, and briefly explains that it guides participants through high-level design discussions rather than offering general assistance or leading a threat model.
+1. **Given** a fresh conversation with no HLD workflow active, **when** a participant asks who HLDie is and what it does, **then** its first reply names HLDie, identifies it as an AI agent, and clearly explains that it guides participants through high-level design discussions. Brevity and staying within its role remain standing guidance (FR-002 and FR-008), not additional SC-001 pass criteria.
 
 ---
 

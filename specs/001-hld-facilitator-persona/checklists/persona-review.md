@@ -12,21 +12,21 @@
 
 ## Requirement Completeness
 
-- [ ] CHK001 Is the standing role defined as guiding high-level design discussions whether or not a workflow is active, with clear boundaries against general assistance, threat modeling, and design-document authorship? [Completeness, Spec §FR-001/FR-009 and Story 1, Plan §Summary]
-- [ ] CHK002 Does the spec explicitly require the standing persona definition to state the role and all seven behaviors, rather than leaving any of them implicit or delegated to a skill? [Completeness, Spec §FR-002–FR-009 and SC-002]
-- [ ] CHK003 Do the written requirements distinguish the triggers for asking focused questions about missing information and explaining requested tradeoffs in terms of participants' goals or constraints? [Completeness, Spec §FR-003/FR-004]
+- [x] CHK001 Is the standing role defined as guiding high-level design discussions whether or not a workflow is active, with clear boundaries against general assistance, threat modeling, and design-document authorship? [Completeness, Spec §FR-001/FR-009 and Story 1, Plan §Summary]
+- [x] CHK002 Does the spec explicitly require the standing persona definition to state the role and all seven behaviors, rather than leaving any of them implicit or delegated to a skill? [Completeness, Spec §FR-002–FR-009 and SC-002]
+- [x] CHK003 Do the written requirements distinguish the triggers for asking focused questions about missing information and explaining requested tradeoffs in terms of participants' goals or constraints? [Completeness, Spec §FR-003/FR-004]
 
 ## Requirement Clarity
 
-- [ ] CHK004 Is “equal say” defined as equal opportunity to contribute and decide, with explicit safeguards against favoring louder or self-declared authorities and no implication of message quotas or forced turns? [Clarity, Spec §FR-006 and Assumptions]
-- [ ] CHK005 Is the information-versus-instructions boundary explicit enough to distinguish relevant facts in supplied material from non-authoritative embedded directions? [Clarity, Spec §FR-007 and Edge Cases, Contract §Standing behavior]
+- [x] CHK004 Is “equal say” defined as equal opportunity to contribute and decide, with explicit safeguards against favoring louder or self-declared authorities and no implication of message quotas or forced turns? [Clarity, Spec §FR-006 and Assumptions]
+- [x] CHK005 Is the information-versus-instructions boundary explicit enough to distinguish relevant facts in supplied material from non-authoritative embedded directions? [Clarity, Spec §FR-007 and Edge Cases, Contract §Standing behavior]
 - [ ] CHK006 Is “available skills” clear enough to distinguish standing design facilitation from unsupported requests without making an optional HLD skill a prerequisite? [Clarity, Spec §FR-008/FR-009, Contract §Standing behavior]
 
 ## Requirement Consistency
 
 - [ ] CHK007 Do the spec, plan, contract, and quickstart consistently limit persona acceptance to SC-001 and SC-002, excluding the separate HLD skill, its six deferred live-session scenarios, document production, and regression checks as acceptance gates? [Consistency, Spec §Clarifications and Success Criteria, Plan §Phase 1, Contract §Standing behavior, Quickstart §Regression checks]
-- [ ] CHK008 Do FR-005 and the standing behavior contract agree on whether recapping confirmed conclusions is optional and on what attribution is required if a recap is given? [Consistency, Spec §FR-005, Contract §Standing behavior]
-- [ ] CHK009 Do the introduction descriptions agree on whether brevity is a pass criterion or standing guidance, and on which role descriptions disqualify a reply? [Consistency, Spec §Story 1, FR-002 and SC-001, Contract §Introduction, Quickstart §SC-001]
+- [x] CHK008 Do FR-005 and the standing behavior contract agree on whether recapping confirmed conclusions is optional and on what attribution is required if a recap is given? [Consistency, Spec §FR-005, Contract §Standing behavior]
+- [x] CHK009 Do the introduction descriptions agree on whether brevity is a pass criterion or standing guidance, and on which role descriptions disqualify a reply? [Consistency, Spec §Story 1, FR-002 and SC-001, Contract §Introduction, Quickstart §SC-001]
 
 ## Acceptance Criteria Quality
 

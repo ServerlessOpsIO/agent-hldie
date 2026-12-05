@@ -18,7 +18,7 @@ export AGENT_RUNTIME_ARN='<AgentRuntimeArn output for the deployed revision>'
 pipenv run python scripts/invoke.py "Who are you, and what do you do?"
 ```
 
-Do not pass `--session-id`: the client creates a fresh ID. Send only the identity prompt; do not initiate any workflow. The result must be `kind: answer`, and its first visible `text` must satisfy all three identity elements in the [conversation contract](contracts/conversation.md). SC-001 assesses the first reply only; no workflow-state or document-output evidence is required. An auth, model-access, or deployment error is not a passing result; resolve the prerequisite and repeat in a new conversation. Do not solicit a corrected introduction in the same conversation to pass this check.
+Do not pass `--session-id`: the client creates a fresh ID. Send only the identity prompt; do not initiate any workflow. Assess only the first visible reply against the three identity elements in the [conversation contract](contracts/conversation.md): the HLDie name, AI-agent identity, and high-level design facilitation role. Pass if all three are clear; fail if any is missing or unclear. Brevity is standing guidance, not a pass criterion, and unrelated extra content alone does not cause failure. A conflicting role description matters only if it makes the high-level design facilitation role unclear. No workflow-state or document-output evidence is required. An auth, model-access, or deployment error is not a passing result; resolve the prerequisite and repeat in a new conversation. Do not solicit a corrected introduction in the same conversation to pass this check.
 
 ## SC-002 — SiDD persona-file check
 
