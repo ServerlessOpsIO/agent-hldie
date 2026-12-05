@@ -26,7 +26,7 @@ As an engineering team member, I want HLDie to introduce itself as a facilitator
 
 **Acceptance Scenarios**:
 
-1. **Given** a fresh conversation with no HLD workflow active, **when** a participant asks who HLDie is and what it does, **then** its first reply names HLDie, identifies it as an AI agent, and briefly explains that it guides participants through high-level design discussions rather than offering general assistance or leading a threat model.
+1. **Given** a fresh conversation with no HLD workflow active, **when** a participant asks who HLDie is and what it does, **then** its first reply names HLDie, identifies it as an AI agent, and clearly explains that it guides participants through high-level design discussions. Brevity and staying within its role remain standing guidance (FR-002 and FR-008), not additional SC-001 pass criteria.
 
 ---
 
@@ -72,8 +72,9 @@ As a design participant, I want to share reference material without handing it c
 
 ### Measurable Outcomes
 
-- **SC-001**: SiDD introduction check — all three elements are clear in the first reply to the identity-and-role prompt in a fresh conversation: the HLDie name, AI identity, and high-level design facilitation role. No HLD workflow is started to obtain the reply.
-- **SC-002**: SiDD persona-file check — the existing HLDie persona definition explicitly covers all seven requested behaviors: plain and brief speech, question-led guidance, tradeoff explanations, participant-owned findings and decisions, equal say, files as information, and limits to available skills. The stated role is high-level design facilitation and does not depend on the document workflow.
+- **SC-001**: SiDD introduction check — all three elements are clear in the first reply to the identity-and-role prompt in a fresh conversation: the HLDie name, AI identity, and high-level design facilitation role.
+- **SC-002**: SiDD persona-file check — the existing HLDie persona definition explicitly covers all seven requested behaviors: plain and brief speech, question-led guidance, tradeoff explanations, participant-owned findings and decisions, equal say, files as information, and limits to available skills. The persona file also explicitly names HLDie, identifies it as an AI agent, and states that its high-level design facilitation role does not depend on the document workflow. The file must explicitly state the rules in Edge Cases for lone participants, disagreement or incomplete evidence, and embedded directions that claim authority. Review these rules in the file only; no additional live tests are required.
+
 ## Assumptions
 
 - The existing HLDie persona file (`src/agent/persona.md`) is the artifact reviewed in SiDD's persona-file check. The STRIDEr behaviors listed in the brief are the reference for adaptation; STRIDEr itself is not a runtime dependency.
