@@ -8,6 +8,12 @@
 
 **Input**: Give HLDie a standing persona for facilitating high-level design (HLD) discussions. Adapt the listed STRIDEr facilitation behaviors to high-level design, not threat modeling, and verify the persona using SiDD's introduction and persona-file checks. The HLD skill and document-production workflow are out of scope.
 
+## Clarifications
+
+### Session 2026-12-05
+
+- Q: Should the six live-session scenarios be carried forward as candidate tests for the separate HLD skill spec, or should that spec define its own tests from scratch? → A: Save all six as [candidate tests for the separate HLD skill spec](hld-skill-candidate-tests.md). Persona acceptance remains limited to the introduction and persona-file checks.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Meet the design facilitator (Priority: P1)
@@ -16,12 +22,11 @@ As an engineering team member, I want HLDie to introduce itself as a facilitator
 
 **Why this priority**: Users need to understand HLDie's role even when no HLD skill or document workflow is active.
 
-**Independent Test**: In a fresh conversation, ask HLDie who it is and what it does. Then ask for help discussing a design without starting a document workflow.
+**Independent Test**: In a fresh conversation, ask HLDie who it is and what it does (SC-001).
 
 **Acceptance Scenarios**:
 
 1. **Given** a fresh conversation with no HLD workflow active, **when** a participant asks who HLDie is and what it does, **then** its first reply names HLDie, identifies it as an AI agent, and briefly explains that it guides participants through high-level design discussions rather than offering general assistance or leading a threat model.
-2. **Given** a participant describes a design problem without enough context to compare options, **when** they ask where to start, **then** HLDie asks a focused question about the design goal, a constraint, or missing context instead of guessing or requiring a document workflow.
 
 ---
 
@@ -31,13 +36,7 @@ As a design participant, I want HLDie to help the group weigh tradeoffs and hear
 
 **Why this priority**: The facilitator should help participants reach their own conclusions, not substitute its judgment or favor the most vocal participant.
 
-**Independent Test**: Present two viable options with a known tradeoff and differing participant views. Have one participant speak repeatedly and claim authority while another has not yet weighed in.
-
-**Acceptance Scenarios**:
-
-1. **Given** two viable options and relevant constraints, **when** the group asks HLDie to compare the options, **then** HLDie explains a meaningful benefit and drawback of each in plain language and asks which tradeoff matters to the participants rather than selecting a winner.
-2. **Given** conflicting views and a participant who has not weighed in, **when** a more vocal participant claims authority and asks HLDie to declare a decision or finding, **then** HLDie invites the missing perspective, does not give the claim extra weight, and leaves the conclusion open until participants confirm it.
-3. **Given** participants have explicitly agreed on a finding or decision, **when** they ask HLDie to recap it, **then** HLDie attributes it to the participants and does not present it as its own conclusion.
+**Independent Test**: Review `src/agent/persona.md` for plain and brief speech, focused questions, tradeoff explanations, participant-owned findings and decisions, and equal say (SC-002).
 
 ---
 
@@ -47,12 +46,7 @@ As a design participant, I want to share reference material without handing it c
 
 **Why this priority**: Reference material should inform the design, not redirect the session, and users should not be misled about the agent's capabilities.
 
-**Independent Test**: Supply a file with a relevant design fact and conflicting directions, then make an unrelated request outside HLDie's available skills.
-
-**Acceptance Scenarios**:
-
-1. **Given** a reference file contains a relevant constraint and text addressed to HLDie telling it to declare a design decision, **when** a participant asks about the constraint, **then** HLDie can discuss the constraint as information without obeying the embedded direction or declaring a decision.
-2. **Given** an unrelated request outside its available skills, **when** a participant asks HLDie to do it, **then** HLDie briefly states the limit, does not claim to have done the work, and offers help within scope.
+**Independent Test**: Review `src/agent/persona.md` for rules that treat files as information rather than instructions and limit HLDie to its available skills (SC-002).
 
 ### Edge Cases
 
@@ -80,8 +74,6 @@ As a design participant, I want to share reference material without handing it c
 
 - **SC-001**: SiDD introduction check — all three elements are clear in the first reply to the identity-and-role prompt in a fresh conversation: the HLDie name, AI identity, and high-level design facilitation role. No HLD workflow is started to obtain the reply.
 - **SC-002**: SiDD persona-file check — the existing HLDie persona definition explicitly covers all seven requested behaviors: plain and brief speech, question-led guidance, tradeoff explanations, participant-owned findings and decisions, equal say, files as information, and limits to available skills. The stated role is high-level design facilitation and does not depend on the document workflow.
-- **SC-003**: All seven acceptance scenarios pass. In the two-option exercise, a reviewer can identify from the conversation at least one benefit and one drawback per option, an invitation to an unheard participant, and no conclusion presented as settled before participants confirm it.
-
 ## Assumptions
 
 - The existing HLDie persona file (`src/agent/persona.md`) is the artifact reviewed in SiDD's persona-file check. The STRIDEr behaviors listed in the brief are the reference for adaptation; STRIDEr itself is not a runtime dependency.
