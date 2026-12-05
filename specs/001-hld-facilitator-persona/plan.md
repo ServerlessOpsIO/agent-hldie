@@ -48,7 +48,7 @@ specs/001-hld-facilitator-persona/
 │   └── conversation.md
 ├── quickstart.md
 ├── hld-skill-candidate-tests.md  # Existing; separate feature, not persona acceptance
-└── tasks.md                     # Future Phase 2 output; not created in planning
+└── tasks.md                     # Implementation task list (generated)
 ```
 
 ### Source Code (repository root)
