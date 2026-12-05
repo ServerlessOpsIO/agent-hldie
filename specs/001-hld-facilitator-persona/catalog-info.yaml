@@ -1,0 +1,32 @@
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: agent-hldie-spec-001
+  title: 001 - Give HLDie a high-level design facilitator persona
+  description: As a user agent-hldie has the personality to lead a high-level design session
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-hldie
+    serverlessops.io/spec-dir: specs/001-hld-facilitator-persona
+    serverlessops.io/spec-number: '001'
+    serverlessops.io/spec-issue: '1'
+    serverlessops.io/spec-type: feature
+    backstage.io/source-location: url:https://github.com/ServerlessOpsIO/agent-hldie/tree/main/specs/001-hld-facilitator-persona/
+    backstage.io/techdocs-ref: dir:.
+  tags:
+  - speckit
+  links:
+  - url: https://github.com/ServerlessOpsIO/agent-hldie/blob/main/specs/001-hld-facilitator-persona/spec.md
+    title: Specification
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-hldie/blob/main/specs/001-hld-facilitator-persona/plan.md
+    title: Implementation plan
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-hldie/issues/1
+    title: Spec tracking issue
+    icon: github
+spec:
+  type: doc-spec
+  owner: group:00gjdgxs1ur6lsu
+  system: engineering-agents
+  dependsOn:
+  - component:default/agent-hldie
