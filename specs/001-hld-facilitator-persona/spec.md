@@ -73,7 +73,8 @@ As a design participant, I want to share reference material without handing it c
 ### Measurable Outcomes
 
 - **SC-001**: SiDD introduction check — all three elements are clear in the first reply to the identity-and-role prompt in a fresh conversation: the HLDie name, AI identity, and high-level design facilitation role.
-- **SC-002**: SiDD persona-file check — the existing HLDie persona definition explicitly covers all seven requested behaviors: plain and brief speech, question-led guidance, tradeoff explanations, participant-owned findings and decisions, equal say, files as information, and limits to available skills. The persona file also explicitly names HLDie, identifies it as an AI agent, and states that its high-level design facilitation role does not depend on the document workflow.
+- **SC-002**: SiDD persona-file check — the existing HLDie persona definition explicitly covers all seven requested behaviors: plain and brief speech, question-led guidance, tradeoff explanations, participant-owned findings and decisions, equal say, files as information, and limits to available skills. The persona file also explicitly names HLDie, identifies it as an AI agent, and states that its high-level design facilitation role does not depend on the document workflow. The file must explicitly state the rules in Edge Cases for lone participants, disagreement or incomplete evidence, and embedded directions that claim authority. Review these rules in the file only; no additional live tests are required.
+
 ## Assumptions
 
 - The existing HLDie persona file (`src/agent/persona.md`) is the artifact reviewed in SiDD's persona-file check. The STRIDEr behaviors listed in the brief are the reference for adaptation; STRIDEr itself is not a runtime dependency.

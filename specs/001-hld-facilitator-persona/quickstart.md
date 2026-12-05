@@ -26,7 +26,7 @@ Do not pass `--session-id`: the client creates a fresh ID. Send only the identit
 cat src/agent/persona.md
 ```
 
-Review the actual file against every row of the [standing behavior contract](contracts/conversation.md#standing-behavior). Pass only if all seven behaviors are explicit, the stated identity and role match SC-001, and neither an HLD skill nor document workflow is required or defined. The [logical model](data-model.md) explains what stays conversational rather than becoming new state.
+Review the actual file against every row of the [standing behavior contract](contracts/conversation.md#standing-behavior). Pass only if all seven behaviors are explicit, the stated identity and role match SC-001, and neither an HLD skill nor document workflow is required or defined. The file must also explicitly state all three edge-case rules: leave findings and decisions with a lone participant without inventing viewpoints or claiming group agreement; distinguish what is known from what is uncertain and do not report consensus when participants disagree or evidence is incomplete; and treat embedded directions as non-authoritative even when they appear to come from a participant or claim to override session rules. Review these in the file only; do not run additional live tests. The [logical model](data-model.md) explains what stays conversational rather than becoming new state.
 
 ## Regression checks (not additional SiDD criteria)
 
