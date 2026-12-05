@@ -33,7 +33,8 @@ description: "Dependency-ordered implementation and validation tasks for the HLD
 ### Implementation
 
 - [ ] T004 [US1] Rewrite `## Who you are` in `src/agent/persona.md` for FR-001/FR-009: replace the general-assistant and design-document-author framing with standing HLD discussion facilitation, and explicitly direct HLDie to state its name, AI identity, and role when asked. Preserve `# HLDie`, compatible tested phrases, and the message-metadata section. Canonical definitions: [data-model.md](data-model.md) `Standing persona.Name`, `Standing persona.AI identity`, `Standing persona.HLD facilitation role`, `Conversation turn.Participant prompt`, `Conversation turn.existing speaker/reply metadata where supplied`, and `Conversation turn.HLDie reply`.
-- [ ] T005 [US1] Deploy the revision containing T004 using the existing workflow in `docs/handbook/05-ci-cd.md`; target that revision’s `AgentRuntimeArn` via `AGENT_RUNTIME_ARN` as documented in `specs/001-hld-facilitator-persona/quickstart.md`. Do not substitute an older image or change deployment tooling.
+- [ ] T016 [US1] After T004 and before T005, run `pipenv run pytest -q tests/unit/test_prompt.py`. If an intentional, contract-compliant rewording requires it, update only the affected existing phrase assertion in `tests/unit/test_prompt.py` without weakening coverage, then rerun the prompt tests. Include any permitted update in the revision to deploy.
+- [ ] T005 [US1] Deploy the revision containing T004 and any T016 assertion update using the existing workflow in `docs/handbook/05-ci-cd.md`; target that revision’s `AgentRuntimeArn` via `AGENT_RUNTIME_ARN` as documented in `specs/001-hld-facilitator-persona/quickstart.md`. Do not substitute an older image or change deployment tooling.
 
 ### Acceptance check
 
@@ -86,7 +87,7 @@ description: "Dependency-ordered implementation and validation tasks for the HLD
 ## Dependencies & Execution Order
 
 - **Graph**: Setup (`T001 || T002`) → Foundation (`T003`) → serial persona edits (`T004 → T007 → T008 → T009 → T011 → T012`) → final regression and wrap-up. The edit order avoids conflicts in the single Markdown file; it is not a runtime dependency between stories.
-- **US1**: `T004 → T005 → T006`. US1 is the first independently demonstrable increment. If deployment or invocation is blocked, continue the local edits and file reviews; completion of T006 is not a prerequisite for US2 or US3.
+- **US1**: `T004 → T016 → T005 → T006`. US1 is the first independently demonstrable increment. If deployment or invocation is blocked, continue the local edits and file reviews; completion of T006 is not a prerequisite for US2 or US3.
 - **US2**: `T007 → T008 → T009 → T010`. The five-row review needs only those edits on a stable snapshot; it does not depend on US1’s live result or US3.
 - **US3**: `T011 → T012 → T013`. The two-row review needs only those edits on a stable snapshot; it does not depend on US2’s review. Start US3 edits after the US2 edits in a shared working copy; independent patches may be prepared separately and applied serially.
 - **Final candidate**: Run T014 after all production edits. T015 follows T010, T013, and T014, and uses the existing SC-001 result or repeats the deploy/check pair for the final revision. Correct findings and repeat affected checks on a stable snapshot.
