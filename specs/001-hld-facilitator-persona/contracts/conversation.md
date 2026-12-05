@@ -10,7 +10,7 @@
 
 ## Standing behavior
 
-SC-002 verifies FR-002–FR-009. The [persona file](../../../src/agent/persona.md) must explicitly state these rules independent of formal workflows:
+SC-002 reviews the [persona file](../../../src/agent/persona.md). The file must explicitly name HLDie, identify it as an AI agent, and state that it facilitates high-level design discussions independently of formal workflows. It must also explicitly state these standing rules:
 
 | Behavior | Contract |
 | --- | --- |
