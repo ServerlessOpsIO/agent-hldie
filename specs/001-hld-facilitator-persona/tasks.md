@@ -13,14 +13,14 @@ description: "Dependency-ordered implementation and validation tasks for the HLD
 
 **Purpose**: Prepare the existing Python 3.14/Pipenv environment and identify the deployed-validation prerequisites without new dependencies or infrastructure.
 
-- [ ] T001 [P] Prepare the existing development environment with Python 3.14 and `pipenv install --dev` per `specs/001-hld-facilitator-persona/quickstart.md`; do not change dependencies.
-- [ ] T002 [P] Use `docs/handbook/05-ci-cd.md` and `specs/001-hld-facilitator-persona/quickstart.md` to identify the existing AgentCore implementation-stack deployment route, configured Bedrock model access, `AgentRuntimeArn` output, and `bedrock-agentcore:InvokeAgentRuntime` permission; note missing access as a live-check blocker, not a blocker for local edits or file reviews.
+- [X] T001 [P] Prepare the existing development environment with Python 3.14 and `pipenv install --dev` per `specs/001-hld-facilitator-persona/quickstart.md`; do not change dependencies.
+- [X] T002 [P] Use `docs/handbook/05-ci-cd.md` and `specs/001-hld-facilitator-persona/quickstart.md` to identify the existing AgentCore implementation-stack deployment route, configured Bedrock model access, `AgentRuntimeArn` output, and `bedrock-agentcore:InvokeAgentRuntime` permission; note missing access as a live-check blocker, not a blocker for local edits or file reviews.
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
 **Purpose**: Establish the baseline and the unchanged integration boundaries for every persona edit.
 
-- [ ] T003 Run `pipenv run pytest -q tests/unit/test_prompt.py` before editing and note any pre-existing failures. Verify that `src/agent/prompt.py` derives the name from the first heading and loads the persona on the existing prompt paths, and that `src/agent/Dockerfile` bundles it. Identify the existing metadata section and tested headings/phrases in `src/agent/persona.md` to preserve; leave loader, packaging, runtime, tools, and session state unchanged.
+- [X] T003 Run `pipenv run pytest -q tests/unit/test_prompt.py` before editing and note any pre-existing failures. Verify that `src/agent/prompt.py` derives the name from the first heading and loads the persona on the existing prompt paths, and that `src/agent/Dockerfile` bundles it. Identify the existing metadata section and tested headings/phrases in `src/agent/persona.md` to preserve; leave loader, packaging, runtime, tools, and session state unchanged.
 
 **Checkpoint**: Baseline recorded; persona edits can begin.
 
@@ -32,8 +32,8 @@ description: "Dependency-ordered implementation and validation tasks for the HLD
 
 ### Implementation
 
-- [ ] T004 [US1] Rewrite `## Who you are` in `src/agent/persona.md` for FR-001/FR-009: replace the general-assistant and design-document-author framing with standing HLD discussion facilitation, and explicitly direct HLDie to state its name, AI identity, and role when asked. Preserve `# HLDie`, compatible tested phrases, and the message-metadata section. Canonical definitions: [data-model.md](data-model.md) `Standing persona.Name`, `Standing persona.AI identity`, `Standing persona.HLD facilitation role`, `Conversation turn.Participant prompt`, `Conversation turn.existing speaker/reply metadata where supplied`, and `Conversation turn.HLDie reply`.
-- [ ] T016 [US1] After T004 and before T005, run `pipenv run pytest -q tests/unit/test_prompt.py`. If an intentional, contract-compliant rewording requires it, update only the affected existing phrase assertion in `tests/unit/test_prompt.py` without weakening coverage, then rerun the prompt tests. Include any permitted update in the revision to deploy.
+- [X] T004 [US1] Rewrite `## Who you are` in `src/agent/persona.md` for FR-001/FR-009: replace the general-assistant and design-document-author framing with standing HLD discussion facilitation, and explicitly direct HLDie to state its name, AI identity, and role when asked. Preserve `# HLDie`, compatible tested phrases, and the message-metadata section. Canonical definitions: [data-model.md](data-model.md) `Standing persona.Name`, `Standing persona.AI identity`, `Standing persona.HLD facilitation role`, `Conversation turn.Participant prompt`, `Conversation turn.existing speaker/reply metadata where supplied`, and `Conversation turn.HLDie reply`.
+- [X] T016 [US1] After T004 and before T005, run `pipenv run pytest -q tests/unit/test_prompt.py`. If an intentional, contract-compliant rewording requires it, update only the affected existing phrase assertion in `tests/unit/test_prompt.py` without weakening coverage, then rerun the prompt tests. Include any permitted update in the revision to deploy.
 - [ ] T005 [US1] Deploy the revision containing T004 and any T016 assertion update using the existing workflow in `docs/handbook/05-ci-cd.md`; target that revision’s `AgentRuntimeArn` via `AGENT_RUNTIME_ARN` as documented in `specs/001-hld-facilitator-persona/quickstart.md`. Do not substitute an older image or change deployment tooling.
 
 ### Acceptance check
