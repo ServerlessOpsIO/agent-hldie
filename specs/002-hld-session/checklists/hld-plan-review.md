@@ -47,7 +47,7 @@
 ## Non-Functional Requirements
 
 - [x] CHK025 Are participant attribution and confidentiality requirements consistent across Slack and GitHub artifacts, public warnings, operational logs, and retained review evidence? [Consistency, Spec §FR-003 and Edge Cases; Plan §Technical Context; GitHub contract §Failure and retries; Quickstart §§1–4]
-- [ ] CHK026 Does the plan distinguish inherited turn and publication budgets from any new latency objective, and specify what evidence is expected for multi-attachment delivery and provider limits? [Measurability, Gap, Spec §SC-002; Plan §§Technical Context and Phase 0]
+- [x] CHK026 Does the plan distinguish inherited turn and publication budgets from any new latency objective, and specify what evidence is expected for multi-attachment delivery and provider limits? [Measurability, Gap, Spec §SC-002; Plan §§Technical Context and Phase 0]
 
 ## Acceptance Criteria Quality — Verification requirements
 
