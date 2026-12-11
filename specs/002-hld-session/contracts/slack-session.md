@@ -1,0 +1,19 @@
+# Contract: HLD in Slack
+
+No new Slack command or public endpoint. Build on the current conversation/thread rules and AgentCore reply `documents[]` with `filename`, `title`, and `markdown`; the Slack handler uploads that Markdown as a file. The publishing offer is not approval and a runtime response is not evidence that Slack delivered all uploads.
+
+| Participant intent/event | User-visible result |
+|---|---|
+| Ask for a guided HLD | Start `hld` for the unambiguous repository the participant named; otherwise ask which. Announce the stages and participant/facilitator roles before the first focused question. Name each stage when it starts. |
+| Discuss a section, disagree, or ask HLDie to decide | Ask focused questions from the template; explain tradeoffs without deciding or inventing facts. Mark unresolved items open. Read back each confirmed finding or decision and name those who confirmed it. Failed repository reads are an explained limitation, not a blocker for the discussion. |
+| Ask for a draft | Nine template-shaped Markdown drafts with explicit open, missing and skipped content, no facilitator notes and no offer to publish. |
+| Ask to finish | Follow shared later-turn confirmation; objection cancels with no final attachments. Otherwise post all nine final Markdown files; facilitator notes are a separate attachment. A successful finish is not a GitHub approval. |
+| Finished and publishing enabled | Offer once for the bound repo and fixed `docs/hld/` destinations. State the proposed paths; confirm catalog inclusion/omission after the read-only survey. If delivery is incomplete, surface the upload failure and do not proceed on the basis of a partial set; participants can request the same final files again and review the complete set before agreeing. |
+| Give publication permission | A participant explicitly agrees to publish the complete posted revision. Apply any later-turn review/confirmation required by the shared group, prior-PR and public rules. For public repositories warn that both the design and attribution become publicly visible; accept only plain unconditional agreement on the next turn. An objection cancels; questions and conditions are not public approval. |
+| Correct while publication is pending | Cancel the old request first, post all nine revised files and a change summary, and require fresh agreement for the revision. For a public destination repeat the warning before asking for approval, even if the named people did not change. The correction turn itself must not approve its new bytes. |
+| Ask to publish elsewhere, publish a draft, or publish an abandoned session | Refuse without a repository write. Another repository requires a new session; no alternate directory is available. |
+| Publication unavailable, conflicting, failed or successful | Explain the limitation, list conflicting paths if applicable, and say what remains in Slack and GitHub as known. No unsolicited retries. On success link the pull request and explain it awaits human review. |
+
+## Artifact contract
+
+Ordered Markdown attachment names are `00-index.md`, `01-scope-and-requirements.md`, `02-architecture-overview.md`, `03-operational-excellence.md`, `04-security.md`, `05-reliability.md`, `06-performance.md`, `07-cost-optimization.md`, `08-risks-and-open-questions.md`. [Author templates](../templates/) define heading names, levels, order and section guidance. Substitute the project title, link the index to the eight peer files with relative links, preserve empty section headings with explicit status, and omit prompts, comments used for author guidance and unfilled placeholders. Display confirmer names in the corresponding sections. No facilitator-note or catalog bytes in the nine Markdown attachments. Normal Slack mention, quiet-turn and deadline behavior is unchanged.
