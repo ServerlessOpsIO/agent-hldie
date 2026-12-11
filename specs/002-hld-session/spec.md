@@ -14,6 +14,7 @@
 
 - Q: Where are the authoritative HLD templates, and what determines their order? → A: The nine Markdown templates pasted by the author are authoritative; numeric filename prefixes determine order.
 - Q: Where should the nine HLD files go in the named GitHub repository, and may participants choose a different location? → A: All nine HLD files go directly under `docs/hld/`.
+- Q: If participants edit a finished HLD while publication approval is pending, which version may HLDie publish? → A: Cancel the pending request, post the revised files in Slack with a summary of what changed, and require fresh approval for the revised files.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -48,6 +49,8 @@ As a participant, I want to approve publication of the finished HLD to the named
 2. **Given** the proposed publication has the required approval, **when** publishing succeeds, **then** HLDie links to a pull request in the named repository containing the exact Markdown of the finished HLD files posted in Slack, with no facilitator notes or unrelated changes. The default branch is unchanged until a human merges the pull request.
 3. **Given** publishing is disabled, the target is ineligible, or publication fails, **when** a participant requests publication, **then** HLDie explains why it cannot publish or could not complete publication, leaves the HLD available in Slack, and does not retry or switch targets on its own.
 
+4. **Given** publication approval is pending for a finished HLD, **when** a participant corrects the HLD in Slack, **then** HLDie cancels the pending request, posts the revised HLD files in Slack with a summary of what changed, and does not write to GitHub unless the revised files receive fresh approval.
+
 ### Edge Cases
 
 - **No repository named or ambiguous target**: Ask the participant to identify the repository rather than infer a target.
@@ -67,13 +70,15 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **FR-006**: On approved publication, HLDie MUST open or update a pull request in the eligible named repository with the same HLD Markdown files posted in Slack, preserving their contents exactly. It MUST report the pull request link, exclude facilitator notes and unrelated files, and neither write directly to the default branch nor merge the pull request.
 - **FR-007**: If publishing is unavailable or fails, HLDie MUST report the limitation or failure, keep the posted HLD available in Slack, and not retry without a participant request.
 
+- **FR-008**: If a participant corrects a finished HLD while publication approval is pending, HLDie MUST cancel the pending request, post the revised HLD files in Slack with a summary of what changed, and require fresh approval for the revised files before publishing.
+
 ### Key Entities *(include if feature involves data)*
 
 - **HLD template set**: The author's definition of the intended Markdown files, their sections, and the guidance for each section.
 - **HLD session**: A discussion for a design subject and a participant-named repository; tracks stages, contributions, and whether the session is finished.
 - **Decision record**: A design conclusion and the participants who confirmed it, or an open point when no conclusion has been reached.
 - **HLD artifact set**: The Markdown files rendered from the session using the template set. Facilitator notes are separate and stay in the conversation.
-- **Publication**: A request to place the finished artifact set at named paths in a repository, with participant approval and a resulting pull request link if successful.
+- **Publication**: A request to place a specific finished artifact set at named paths in a repository, with participant approval for that set and a resulting pull request link if successful.
 
 ## Success Criteria *(mandatory)*
 
@@ -83,7 +88,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **SC-002**: In a live conversation check, participants can start the workflow by naming a repository, receive a reply when they address HLDie, talk to one another without needless interruption, and finish with all expected Markdown files available to open and read.
 - **SC-003**: On the first real publication, reviewers observe **zero** repository writes before required approval and **one** pull request in the named repository after approval. **Every** HLD file in the pull request matches the corresponding file posted to the conversation exactly, and no notes or unrelated files are included.
 
-**Required verification**: Carry over STRIDEr's verification pattern. Run unit tests for HLD skill selection, section and file expectations, and finish behavior; run the same scripted session three times from a fresh session state, checking both rendered files and every transcript; then check the live Slack experience. Run publishing unit tests against a GitHub stand-in to verify no write before approval or after objection, post-approval file identity, and no default-branch writes. On the first real GitHub publication, observe the approval gate and compare the pull request files against the actual Slack attachments as in SC-003. Stand-in tests do not replace that first-publication check.
+**Required verification**: Carry over STRIDEr's verification pattern. Run unit tests for HLD skill selection, section and file expectations, and finish behavior; run the same scripted session three times from a fresh session state, checking both rendered files and every transcript; then check the live Slack experience. Run publishing unit tests against a GitHub stand-in to verify no write before approval or after objection, cancellation of stale requests, revised Slack files with a change summary, fresh approval before any write of the revision, post-approval file identity, and no default-branch writes. On the first real GitHub publication, observe the approval gate and compare the pull request files against the actual Slack attachments as in SC-003. Stand-in tests do not replace that first-publication check.
 
 ## Assumptions
 
