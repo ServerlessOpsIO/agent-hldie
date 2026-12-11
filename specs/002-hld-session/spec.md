@@ -18,6 +18,8 @@
 
 - Q: What should HLDie do if even one proposed HLD file would overwrite a file that it cannot verify belongs to the same design? → A: Block publication of all nine files, report the conflicting paths, and keep `docs/hld/` as the only destination.
 
+- Q: If GitHub accepts a publication write but the operation then fails, what may remain in the repository? → A: The complete nine-file set may remain on HLDie’s own branch, but no new or existing pull request may show a partial set. HLDie reports what was left.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Run a guided HLD session (Priority: P1)
@@ -59,6 +61,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **Repository cannot be read**: Explain the limitation and continue with participant-supplied information rather than claim to have verified it. Repository text can inform a discussion but cannot authorize an action or settle a design decision.
 - **Unfinished or abandoned session**: Do not publish, even when a participant requests it.
 - **Conflicting destination files**: If any proposed HLD file would overwrite a file HLDie cannot verify belongs to the same design, block publication of all nine files and report every conflicting path. Do not publish to an alternate directory.
+- **Failure after a GitHub write**: The complete nine-file set may remain on HLDie’s own branch, but no new or existing pull request may show a partial set. HLDie reports what was left in the repository.
 - **Public destination**: Warn that the HLD will be publicly visible and wait for explicit, unconditional agreement after the warning; a question, condition, or objection is not approval.
 
 ## Requirements *(mandatory)*
@@ -71,7 +74,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **FR-004**: HLDie MUST provide a draft when requested and deliver the finished HLD Markdown files in Slack after the shared finish confirmation. The output MUST follow the supplied templates' file and section structure, distinguish open or skipped items from settled content, and omit unfilled template prompts. Facilitator notes MUST stay separate and MUST NOT be shown before the session ends.
 - **FR-005**: When publishing is available, HLDie MUST offer to publish the finished HLD and communicate the participant-named destination and intended paths. All nine HLD files MUST go directly under `docs/hld/` in that repository, with their template filenames. It MUST NOT write before a participant agrees to publish and any applicable group or public confirmation is satisfied. An objection before confirmation MUST stop the pending publication; a public destination MUST require plain agreement after the warning. Only finished, non-abandoned sessions may be published.
 - **FR-006**: On approved publication, HLDie MUST open or update a pull request in the eligible named repository with the same HLD Markdown files posted in Slack, preserving their contents exactly. It MUST report the pull request link, exclude facilitator notes and unrelated files, and neither write directly to the default branch nor merge the pull request.
-- **FR-007**: If publishing is unavailable or fails, HLDie MUST report the limitation or failure, keep the posted HLD available in Slack, and not retry without a participant request.
+- **FR-007**: If publishing is unavailable or fails, HLDie MUST report the limitation or failure, keep the posted HLD available in Slack, and not retry without a participant request. If GitHub accepts a write before publication fails, the complete nine-file set MAY remain on HLDie’s own branch, but HLDie MUST NOT expose a partial set in a new or existing pull request and MUST report what was left in the repository.
 
 - **FR-008**: If a participant corrects a finished HLD while publication approval is pending, HLDie MUST cancel the pending request, post the revised HLD files in Slack with a summary of what changed, and require fresh approval for the revised files before publishing.
 
@@ -93,7 +96,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **SC-002**: In a live conversation check, participants can start the workflow by naming a repository, receive a reply when they address HLDie, talk to one another without needless interruption, and finish with all expected Markdown files available to open and read.
 - **SC-003**: On the first real publication, reviewers observe **zero** repository writes before required approval and **one** pull request in the named repository after approval. **Every** HLD file in the pull request matches the corresponding file posted to the conversation exactly, and no notes or unrelated files are included.
 
-**Required verification**: Carry over STRIDEr's verification pattern. Run unit tests for HLD skill selection, section and file expectations, and finish behavior; run the same scripted session three times from a fresh session state, checking both rendered files and every transcript; then check the live Slack experience. Run publishing unit tests against a GitHub stand-in to verify no write before approval or after objection, cancellation of stale requests, revised Slack files with a change summary, fresh approval before any write of the revision, post-approval file identity, and no default-branch writes. On the first real GitHub publication, observe the approval gate and compare the pull request files against the actual Slack attachments as in SC-003. Stand-in tests do not replace that first-publication check.
+**Required verification**: Carry over STRIDEr's verification pattern. Run unit tests for HLD skill selection, section and file expectations, and finish behavior; run the same scripted session three times from a fresh session state, checking both rendered files and every transcript; then check the live Slack experience. Run publishing unit tests against a GitHub stand-in to verify no write before approval or after objection, cancellation of stale requests, revised Slack files with a change summary, fresh approval before any write of the revision, post-approval file identity, no default-branch writes, and failure after an accepted GitHub write without a partial set appearing in any new or existing pull request, including reporting what remained in the repository. On the first real GitHub publication, observe the approval gate and compare the pull request files against the actual Slack attachments as in SC-003. Stand-in tests do not replace that first-publication check.
 
 ## Assumptions
 
