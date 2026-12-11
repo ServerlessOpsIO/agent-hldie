@@ -28,6 +28,8 @@
 
 - Q: After HLDie cancels a pending public publication because the HLD was revised, must it repeat the public-visibility warning before seeking fresh approval if no newly named people appear in the revision? → A: Repeat the public-visibility warning before asking for fresh approval of every revised file set, even if no new people are named.
 
+- Q: What catalog publishing behavior should HLDie use? → A: Follow STRIDEr: publish `catalog-info.yaml` alongside the HLD Markdown in the same pull request when an eligible component in the target repository’s root `catalog-info.yaml` can supply the entry. Otherwise, publish the HLD Markdown and explain why the catalog entry was omitted.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Run a guided HLD session (Priority: P1)
@@ -66,6 +68,9 @@ As a participant, I want to approve publication of the finished HLD to the named
 6. **Given** a finished HLD for the repository named for the session, **when** a participant asks to publish it to another repository, **then** HLDie does not write to that repository and explains that publishing there requires a new session.
 7. **Given** some approved HLD files already match the default branch, **when** HLDie publishes the approved set, **then** unchanged files may be absent from the pull request diff, and all nine files on the pull request branch exactly match the approved Slack files.
 
+8. **Given** the target repository’s root `catalog-info.yaml` contains an eligible component, **when** HLDie completes an approved publication, **then** the same pull request includes `docs/hld/catalog-info.yaml` with an entry derived from that component, alongside the nine HLD Markdown files.
+9. **Given** the target repository’s root catalog cannot supply an entry from an eligible component, **when** HLDie completes an approved publication, **then** it publishes the nine HLD Markdown files without adding a catalog entry and explains why the entry was omitted.
+
 ### Edge Cases
 
 - **No repository named or ambiguous target**: Ask the participant to identify the repository rather than infer a target.
@@ -90,6 +95,8 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **FR-008**: If a participant corrects a finished HLD while publication approval is pending, HLDie MUST cancel the pending request, post the revised HLD files in Slack with a summary of what changed, and require fresh approval for the revised files before publishing. For a public destination, HLDie MUST repeat the public-visibility warning before asking for fresh approval of each revised file set, even if it names no new participants.
 
 - **FR-009**: When a new Slack session continues an earlier HLD, HLDie MUST accept a participant’s statement that the existing files belong to the same design without requiring a verifiable publication link. If any overwrite would replace a file whose relationship to the design has not been established, HLDie MUST block publication of the entire nine-file set and report every conflicting path. It MUST NOT publish the set to an alternate directory.
+
+- **FR-010**: When the named repository’s root `catalog-info.yaml` has an eligible component that can supply a catalog entry, HLDie MUST derive the entry from that component and publish `docs/hld/catalog-info.yaml` in the same approved pull request as the HLD Markdown. Otherwise, HLDie MUST publish the HLD Markdown without adding a catalog entry and explain why the entry was omitted. This does not change the nine-file Markdown set or its exact-match requirement.
 
 ### Key Entities *(include if feature involves data)*
 
