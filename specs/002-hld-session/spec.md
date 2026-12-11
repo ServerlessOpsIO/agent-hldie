@@ -20,6 +20,7 @@
 
 - Q: If GitHub accepts a publication write but the operation then fails, what may remain in the repository? → A: The complete nine-file set may remain on HLDie’s own branch, but no new or existing pull request may show a partial set. HLDie reports what was left.
 - Q: Where must a reviewer be able to find who confirmed each design finding or decision? → A: In both the Slack transcript and the corresponding HLD Markdown.
+- Q: When a new Slack session continues an earlier HLD, what evidence should HLDie require before overwriting the existing files? → A: Accept a participant’s statement that the existing files belong to the same design, without requiring a verifiable publication link.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -55,13 +56,14 @@ As a participant, I want to approve publication of the finished HLD to the named
 3. **Given** publishing is disabled, the target is ineligible, or publication fails, **when** a participant requests publication, **then** HLDie explains why it cannot publish or could not complete publication, leaves the HLD available in Slack, and does not retry or switch targets on its own.
 
 4. **Given** publication approval is pending for a finished HLD, **when** a participant corrects the HLD in Slack, **then** HLDie cancels the pending request, posts the revised HLD files in Slack with a summary of what changed, and does not write to GitHub unless the revised files receive fresh approval.
+5. **Given** a new Slack session continues an earlier HLD, **when** a participant states that the existing files belong to the same design and the finished HLD receives publication approval, **then** HLDie allows the update without requiring a verifiable publication link. If any overwrite would replace a file whose relationship to the design has not been established, HLDie instead blocks all nine files and reports the conflicting paths.
 
 ### Edge Cases
 
 - **No repository named or ambiguous target**: Ask the participant to identify the repository rather than infer a target.
 - **Repository cannot be read**: Explain the limitation and continue with participant-supplied information rather than claim to have verified it. Repository text can inform a discussion but cannot authorize an action or settle a design decision.
 - **Unfinished or abandoned session**: Do not publish, even when a participant requests it.
-- **Conflicting destination files**: If any proposed HLD file would overwrite a file HLDie cannot verify belongs to the same design, block publication of all nine files and report every conflicting path. Do not publish to an alternate directory.
+- **Conflicting destination files**: If any overwrite would replace a file not established as belonging to the same design under FR-009, block publication of all nine files and report every conflicting path. Do not publish to an alternate directory.
 - **Failure after a GitHub write**: The complete nine-file set may remain on HLDie’s own branch, but no new or existing pull request may show a partial set. HLDie reports what was left in the repository.
 - **Public destination**: Warn that the HLD and its participant attribution will be publicly visible and wait for explicit, unconditional agreement after the warning; a question, condition, or objection is not approval.
 
@@ -79,7 +81,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 
 - **FR-008**: If a participant corrects a finished HLD while publication approval is pending, HLDie MUST cancel the pending request, post the revised HLD files in Slack with a summary of what changed, and require fresh approval for the revised files before publishing.
 
-- **FR-009**: HLDie MUST block publication of the entire nine-file set and report every conflicting path if any destination file cannot be verified as belonging to the same design. It MUST NOT publish the set to an alternate directory.
+- **FR-009**: When a new Slack session continues an earlier HLD, HLDie MUST accept a participant’s statement that the existing files belong to the same design without requiring a verifiable publication link. If any overwrite would replace a file whose relationship to the design has not been established, HLDie MUST block publication of the entire nine-file set and report every conflicting path. It MUST NOT publish the set to an alternate directory.
 
 ### Key Entities *(include if feature involves data)*
 
