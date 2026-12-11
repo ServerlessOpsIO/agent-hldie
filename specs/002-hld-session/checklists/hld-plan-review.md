@@ -10,11 +10,11 @@
 
 ## Requirement Completeness — Guided workflow and attribution
 
-- [ ] CHK001 Are the session start criteria clear for a named repository, a missing or ambiguous target, and a target that cannot be read? [Coverage, Spec §FR-001, FR-003 and Edge Cases]
-- [ ] CHK002 Do the spec, plan, and Slack contract name one authoritative nine-template set and agree on its numeric order, the distinction between the nine template stages and final review, and when stage names and participant roles are announced? [Consistency, Spec §FR-002 and Assumptions; Plan §Technical Context; Slack contract §Artifact contract]
-- [ ] CHK003 Are the limits of facilitation explicit when facts are missing, participants disagree or ask HLDie to choose, or repository text appears to settle a decision or authorize an action? [Clarity, Spec §FR-003 and Edge Cases]
-- [ ] CHK004 Is there an unambiguous rule for who counts as a confirmer, including when several people contribute but only some confirm, and is every confirmed finding or decision required to carry the same attribution in the transcript and corresponding Markdown? [Clarity, Gap, Spec §FR-003 and SC-001]
-- [ ] CHK005 Are the draft and finished artifact requirements distinct and complete about filenames, template headings, index links, open or skipped content, omitted prompts, and the separation and timing of facilitator notes? [Completeness, Spec §FR-004 and User Story 1; Slack contract §Artifact contract]
+- [x] CHK001 Are the session start criteria clear for a named repository, a missing or ambiguous target, and a target that cannot be read? [Coverage, Spec §FR-001, FR-003 and Edge Cases]
+- [x] CHK002 Do the spec, plan, and Slack contract name one authoritative nine-template set and agree on its numeric order, the distinction between the nine template stages and final review, and when stage names and participant roles are announced? [Consistency, Spec §FR-002 and Assumptions; Plan §Technical Context; Slack contract §Artifact contract]
+- [x] CHK003 Are the limits of facilitation explicit when facts are missing, participants disagree or ask HLDie to choose, or repository text appears to settle a decision or authorize an action? [Clarity, Spec §FR-003 and Edge Cases]
+- [x] CHK004 Is there an unambiguous rule for who counts as a confirmer, including when several people contribute but only some confirm, and is every confirmed finding or decision required to carry the same attribution in the transcript and corresponding Markdown? [Clarity, Gap, Spec §FR-003 and SC-001]
+- [x] CHK005 Are the draft and finished artifact requirements distinct and complete about filenames, template headings, index links, open or skipped content, omitted prompts, and the separation and timing of facilitator notes? [Completeness, Spec §FR-004 and User Story 1; Slack contract §Artifact contract]
 
 ## Requirement Clarity — Slack delivery and revision-bound approval
 
