@@ -46,17 +46,17 @@
 
 ## Non-Functional Requirements
 
-- [ ] CHK025 Are participant attribution and confidentiality requirements consistent across Slack and GitHub artifacts, public warnings, operational logs, and retained review evidence? [Consistency, Spec §FR-003 and Edge Cases; Plan §Technical Context; GitHub contract §Failure and retries; Quickstart §§1–4]
+- [x] CHK025 Are participant attribution and confidentiality requirements consistent across Slack and GitHub artifacts, public warnings, operational logs, and retained review evidence? [Consistency, Spec §FR-003 and Edge Cases; Plan §Technical Context; GitHub contract §Failure and retries; Quickstart §§1–4]
 - [ ] CHK026 Does the plan distinguish inherited turn and publication budgets from any new latency objective, and specify what evidence is expected for multi-attachment delivery and provider limits? [Measurability, Gap, Spec §SC-002; Plan §§Technical Context and Phase 0]
 
 ## Acceptance Criteria Quality — Verification requirements
 
 - [x] CHK027 Do SC-001 and the verification handoff agree on three of three fresh scripted runs, with all nine previews and every transcript reviewed for template fidelity, every attribution, and a recorded refusal to choose for participants? [Consistency, Spec §SC-001 and Required verification; Plan §Phase 1; Quickstart §2]
-- [ ] CHK028 Does SC-002 define observable evidence for live Slack conversation and delivery, including what counts as appropriate silence and complete, readable attachments beyond a runtime response? [Measurability, Gap, Spec §SC-002 and Required verification; Quickstart §3]
-- [ ] CHK029 Do the written unit and stand-in verification requirements agree across the spec, plan, and quickstart on coverage for the workflow, stale approvals, overwrite/continuation cases, and accepted-write failures for both new and existing PRs? [Consistency, Spec §§FR-001–009 and Required verification; Plan §Phase 1; Quickstart §1]
+- [x] CHK028 Does SC-002 define observable evidence for live Slack conversation and delivery, including what counts as appropriate silence and complete, readable attachments beyond a runtime response? [Measurability, Gap, Spec §SC-002 and Required verification; Quickstart §3]
+- [x] CHK029 Do the written unit and stand-in verification requirements agree across the spec, plan, and quickstart on coverage for the workflow, stale approvals, overwrite/continuation cases, and accepted-write failures for both new and existing PRs? [Consistency, Spec §§FR-001–009 and Required verification; Plan §Phase 1; Quickstart §1]
 - [x] CHK030 Is required evidence for catalog inclusion, ineligible or ambiguous source omission, and destination-catalog protection assigned explicitly to verification layers, with the spec, plan, and quickstart agreeing on what is mandatory? [Acceptance Criteria, Gap, Spec §FR-010 and Required verification; Plan §Phase 1; Quickstart §§1 and 4]
 - [x] CHK031 Are the first real publication requirements explicit and distinct from stand-in evidence, with objective evidence for zero pre-approval writes, exactly one PR on the eligible first-publication target, all nine approved Slack bytes at the PR head, and no unrelated or default-branch changes? [Measurability, Spec §SC-003 and Required verification; Quickstart §4]
-- [ ] CHK032 Do the verification documents state the prerequisites for deployed Slack and real GitHub checks and distinguish unavailable, outstanding, and passed evidence without allowing simulations to substitute for required live evidence? [Dependency, Consistency, Spec §Assumptions and Required verification; Quickstart §§3–4]
+- [x] CHK032 Do the verification documents state the prerequisites for deployed Slack and real GitHub checks and distinguish unavailable, outstanding, and passed evidence without allowing simulations to substitute for required live evidence? [Dependency, Consistency, Spec §Assumptions and Required verification; Quickstart §§3–4]
 
 ## Notes
 
