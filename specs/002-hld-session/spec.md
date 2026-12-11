@@ -19,6 +19,7 @@
 - Q: What should HLDie do if even one proposed HLD file would overwrite a file that it cannot verify belongs to the same design? → A: Block publication of all nine files, report the conflicting paths, and keep `docs/hld/` as the only destination.
 
 - Q: If GitHub accepts a publication write but the operation then fails, what may remain in the repository? → A: The complete nine-file set may remain on HLDie’s own branch, but no new or existing pull request may show a partial set. HLDie reports what was left.
+- Q: Where must a reviewer be able to find who confirmed each design finding or decision? → A: In both the Slack transcript and the corresponding HLD Markdown.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -33,7 +34,7 @@ As a participant, I want HLDie to guide my team through the sections of a high-l
 **Acceptance Scenarios**:
 
 1. **Given** a participant names a repository and asks to write an HLD, **when** HLDie starts the `hld` session, **then** it explains the stages and the participants' role before asking the first focused question from the section guidance.
-2. **Given** participants have supplied options but have not agreed, **when** they ask HLDie to choose, **then** it may explain tradeoffs but does not choose, and the design remains unresolved until participants settle it. When they do, HLDie records the decision and attributes it to those who confirmed it.
+2. **Given** participants have supplied options but have not agreed, **when** they ask HLDie to choose, **then** it may explain tradeoffs but does not choose, and the design remains unresolved until participants settle it. When they do, HLDie records the decision and the participants who confirmed it in both the Slack transcript and the corresponding HLD Markdown.
 3. **Given** participants have supplied enough information for some sections but not others, **when** they ask for a draft, **then** it reflects the record so far, flags missing or skipped sections and open decisions, and does not include facilitator notes or offer to publish the draft.
 4. **Given** participants request to finish, **when** the shared finish confirmation completes without objection, **then** Slack receives the expected HLD Markdown files, with the template structure intact and facilitator notes separate. An objection cancels the pending finish without posting the final files.
 
@@ -62,7 +63,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **Unfinished or abandoned session**: Do not publish, even when a participant requests it.
 - **Conflicting destination files**: If any proposed HLD file would overwrite a file HLDie cannot verify belongs to the same design, block publication of all nine files and report every conflicting path. Do not publish to an alternate directory.
 - **Failure after a GitHub write**: The complete nine-file set may remain on HLDie’s own branch, but no new or existing pull request may show a partial set. HLDie reports what was left in the repository.
-- **Public destination**: Warn that the HLD will be publicly visible and wait for explicit, unconditional agreement after the warning; a question, condition, or objection is not approval.
+- **Public destination**: Warn that the HLD and its participant attribution will be publicly visible and wait for explicit, unconditional agreement after the warning; a question, condition, or objection is not approval.
 
 ## Requirements *(mandatory)*
 
@@ -70,7 +71,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 
 - **FR-001**: HLDie MUST provide a skill named `hld` that a participant can start by asking for a guided HLD for a named repository in ordinary language. If no unambiguous target is named, HLDie MUST ask for it.
 - **FR-002**: The skill MUST guide participants through the supplied HLD templates' sections in their intended order, using their section instructions to ask focused questions. HLDie MUST announce the stages at the start and name each stage as it begins.
-- **FR-003**: HLDie MUST ask for missing information rather than invent it, explain tradeoffs without choosing an option, and leave disagreements and unconfirmed conclusions open. Confirmed findings and decisions MUST be traceable to the participants who confirmed them. Reading a repository MUST NOT be required to finish the session or substitute for participant confirmation.
+- **FR-003**: HLDie MUST ask for missing information rather than invent it, explain tradeoffs without choosing an option, and leave disagreements and unconfirmed conclusions open. Confirmed findings and decisions MUST identify the participants who confirmed them in both the Slack transcript and the corresponding HLD Markdown. Reading a repository MUST NOT be required to finish the session or substitute for participant confirmation.
 - **FR-004**: HLDie MUST provide a draft when requested and deliver the finished HLD Markdown files in Slack after the shared finish confirmation. The output MUST follow the supplied templates' file and section structure, distinguish open or skipped items from settled content, and omit unfilled template prompts. Facilitator notes MUST stay separate and MUST NOT be shown before the session ends.
 - **FR-005**: When publishing is available, HLDie MUST offer to publish the finished HLD and communicate the participant-named destination and intended paths. All nine HLD files MUST go directly under `docs/hld/` in that repository, with their template filenames. It MUST NOT write before a participant agrees to publish and any applicable group or public confirmation is satisfied. An objection before confirmation MUST stop the pending publication; a public destination MUST require plain agreement after the warning. Only finished, non-abandoned sessions may be published.
 - **FR-006**: On approved publication, HLDie MUST open or update a pull request in the eligible named repository with the same HLD Markdown files posted in Slack, preserving their contents exactly. It MUST report the pull request link, exclude facilitator notes and unrelated files, and neither write directly to the default branch nor merge the pull request.
@@ -92,7 +93,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 
 ### Measurable Outcomes
 
-- **SC-001**: In all **3 of 3** independent runs of the same scripted session, the expected HLD file set is delivered with no missing or extra HLD files; the Markdown preview renders all template-defined headings and formatting correctly, with no leaked placeholders. A reviewer can trace **every** recorded design decision to participant confirmation in each transcript, including a turn where HLDie is asked to decide and declines to choose.
+- **SC-001**: In all **3 of 3** independent runs of the same scripted session, the expected HLD file set is delivered with no missing or extra HLD files; the Markdown preview renders all template-defined headings and formatting correctly, with no leaked placeholders. A reviewer can identify who confirmed **every** recorded design finding and decision in both the Slack transcript and the corresponding HLD Markdown for each run. Each transcript includes a turn where HLDie is asked to decide and declines to choose.
 - **SC-002**: In a live conversation check, participants can start the workflow by naming a repository, receive a reply when they address HLDie, talk to one another without needless interruption, and finish with all expected Markdown files available to open and read.
 - **SC-003**: On the first real publication, reviewers observe **zero** repository writes before required approval and **one** pull request in the named repository after approval. **Every** HLD file in the pull request matches the corresponding file posted to the conversation exactly, and no notes or unrelated files are included.
 
