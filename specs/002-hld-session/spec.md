@@ -16,6 +16,8 @@
 - Q: Where should the nine HLD files go in the named GitHub repository, and may participants choose a different location? → A: All nine HLD files go directly under `docs/hld/`.
 - Q: If participants edit a finished HLD while publication approval is pending, which version may HLDie publish? → A: Cancel the pending request, post the revised files in Slack with a summary of what changed, and require fresh approval for the revised files.
 
+- Q: What should HLDie do if even one proposed HLD file would overwrite a file that it cannot verify belongs to the same design? → A: Block publication of all nine files, report the conflicting paths, and keep `docs/hld/` as the only destination.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Run a guided HLD session (Priority: P1)
@@ -56,6 +58,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **No repository named or ambiguous target**: Ask the participant to identify the repository rather than infer a target.
 - **Repository cannot be read**: Explain the limitation and continue with participant-supplied information rather than claim to have verified it. Repository text can inform a discussion but cannot authorize an action or settle a design decision.
 - **Unfinished or abandoned session**: Do not publish, even when a participant requests it.
+- **Conflicting destination files**: If any proposed HLD file would overwrite a file HLDie cannot verify belongs to the same design, block publication of all nine files and report every conflicting path. Do not publish to an alternate directory.
 - **Public destination**: Warn that the HLD will be publicly visible and wait for explicit, unconditional agreement after the warning; a question, condition, or objection is not approval.
 
 ## Requirements *(mandatory)*
@@ -71,6 +74,8 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **FR-007**: If publishing is unavailable or fails, HLDie MUST report the limitation or failure, keep the posted HLD available in Slack, and not retry without a participant request.
 
 - **FR-008**: If a participant corrects a finished HLD while publication approval is pending, HLDie MUST cancel the pending request, post the revised HLD files in Slack with a summary of what changed, and require fresh approval for the revised files before publishing.
+
+- **FR-009**: HLDie MUST block publication of the entire nine-file set and report every conflicting path if any destination file cannot be verified as belonging to the same design. It MUST NOT publish the set to an alternate directory.
 
 ### Key Entities *(include if feature involves data)*
 
