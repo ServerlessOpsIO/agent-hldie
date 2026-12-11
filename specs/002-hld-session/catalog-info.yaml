@@ -1,0 +1,32 @@
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: agent-hldie-spec-002
+  title: 002 - Lead high-level design sessions with HLDie
+  description: As a user HLDie can lead a session for writing a high-level design document
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-hldie
+    serverlessops.io/spec-dir: specs/002-hld-session
+    serverlessops.io/spec-number: '002'
+    serverlessops.io/spec-issue: '5'
+    serverlessops.io/spec-type: feature
+    backstage.io/source-location: url:https://github.com/ServerlessOpsIO/agent-hldie/tree/main/specs/002-hld-session/
+    backstage.io/techdocs-ref: dir:.
+  tags:
+  - speckit
+  links:
+  - url: https://github.com/ServerlessOpsIO/agent-hldie/blob/main/specs/002-hld-session/spec.md
+    title: Specification
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-hldie/blob/main/specs/002-hld-session/plan.md
+    title: Implementation plan
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-hldie/issues/5
+    title: Spec tracking issue
+    icon: github
+spec:
+  type: doc-spec
+  owner: group:00gjdgxs1ur6lsu
+  system: engineering-agents
+  dependsOn:
+  - component:default/agent-hldie
