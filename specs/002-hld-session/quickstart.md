@@ -14,7 +14,7 @@ pipenv run test-unit
 Expect a passing suite. In addition to existing single-document regressions, verify coverage for:
 
 - Natural-language skill selection, missing/ambiguous repo, read failure, stage and heading order, section entry mapping, no invented decisions, attribution, draft vs. confirmed finish, canceled finish, and separate notes.
-- Disabled/ineligible, unfinished/abandoned, objection, questions and conditional public approval, and a request to use a different repository/path: no repository writes. Test a failed/incomplete Slack delivery and re-sharing the complete set before agreement.
+- Disabled/ineligible, unfinished/abandoned, objection, questions and conditional public approval, and a request to use a different repository/path: no repository writes. Test a middle Slack upload failure, refusal of approval without GitHub writes on a later turn, re-sharing of the same frozen revision, and fresh approval only after Slack confirms all nine uploads and the worker persists completion for that revision.
 - Pending correction: invalidate the old request even when the same message tries to approve; assert revised files and a change summary, repeated public warning with unchanged names, and zero writes before fresh approval. Test stale/replayed messages and changed visibility, file blobs, catalog or head between survey and write.
 - Same-design continuation based on a participant statement with no link; unknown Markdown overwrites and structural collisions affecting a Markdown path report all conflicting Markdown paths and block the whole set.
 - For multiple root Components, verify selection by repository name rather than by project-slug annotation, and verify omission with an explanation when there is no unique eligible match. With an unrelated `docs/hld/catalog-info.yaml`, verify the existing catalog is untouched, all nine approved Markdown files are published, and Slack explains the catalog omission.
@@ -39,7 +39,7 @@ In a fresh channel thread with two full workspace members, ask HLDie to guide an
 
 ## 4. First real GitHub publication (required release evidence)
 
-Prerequisites: `gh` authenticated for inspection, `git`, the app installed on an eligible populated repository, publishing enabled, and the app branch reserved against external edits. Use [GitHub setup](../../docs/handbook/11-github.md#setting-up-publishing). Choose an eligible root catalog for the inclusion check and use only information approved for the repository's visibility. Use a suitable fresh target with no conflicting HLD and inspect its default SHA and app branch/PR state before asking for publication.
+Prerequisites: `gh` authenticated for inspection, `git`, the app installed on an eligible populated repository, publishing enabled, and the app branch reserved against external edits. Use [GitHub setup](../../docs/handbook/11-github.md#setting-up-publishing). Choose an eligible root catalog for the inclusion check and use only information approved for the repository's visibility. Use a suitable fresh target with no conflicting HLD or existing app PR and at least one real approved change relative to default, so this check exercises PR creation rather than a no-op. Inspect its default SHA and app branch/PR state before asking for publication.
 
 ```bash
 REPO='<owner>/<repository>'
@@ -48,7 +48,7 @@ git ls-remote "https://github.com/$REPO.git" "refs/heads/$BASE" refs/heads/docs/
 gh pr list --repo "$REPO" --head docs/hld --state all
 ```
 
-Repeat the observation (and use available provider write/audit evidence) while approval is pending and after an objection. Expect **zero publication writes** before approval. Request again, and if practical revise while pending to observe the old request being canceled and a new set posted. In a public test repeat the visibility warning before fresh unconditional approval of that set. Record message times and safe outcome metadata. Approve in Slack only after all final attachments are available. Expect **one** app PR to default in the named repo; save the PR URL and verify the default SHA did not change as a result of publication. Do not merge during this check.
+Repeat the ref/PR observations while approval is pending and after an objection. Obtain a complete trace of HLDie's GitHub requests for the live run, or equivalent provider evidence, and verify **zero Git object, ref, or PR writes** before the required approval. Ref and PR snapshots alone cannot prove zero Git object writes. If qualifying evidence is unavailable, mark the live write-gate check outstanding, not passed. Request again, and if practical revise while pending to observe the old request being canceled and a new set posted. In a public test repeat the visibility warning before fresh unconditional approval of that set. Record message times and safe outcome metadata. Approve in Slack only after all final attachments are available. Expect **one** app PR to default in the named repo; save the PR URL and verify the default SHA did not change as a result of publication. Do not merge during this check.
 
 Download the **nine approved Slack files** into an otherwise empty directory using their attachment names. Compare raw Git blobs, not rendered previews or a checkout that could apply line-ending conversion. Run the following in a shell with `set -e` enabled (or check every exit status):
 
