@@ -8,6 +8,13 @@
 
 **Input**: User description: Add an `hld` skill that leads a high-level design session for a named repository, generates Markdown artifacts from the author's HLD templates, and publishes them to that repository with participant approval. Carry over STRIDEr's session and publishing checks.
 
+## Clarifications
+
+### Session 2026-12-25
+
+- Q: Where are the authoritative HLD templates, and what determines their order? → A: The nine Markdown templates pasted by the author are authoritative; numeric filename prefixes determine order.
+- Q: Where should the nine HLD files go in the named GitHub repository, and may participants choose a different location? → A: All nine HLD files go directly under `docs/hld/`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Run a guided HLD session (Priority: P1)
@@ -56,7 +63,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 - **FR-002**: The skill MUST guide participants through the supplied HLD templates' sections in their intended order, using their section instructions to ask focused questions. HLDie MUST announce the stages at the start and name each stage as it begins.
 - **FR-003**: HLDie MUST ask for missing information rather than invent it, explain tradeoffs without choosing an option, and leave disagreements and unconfirmed conclusions open. Confirmed findings and decisions MUST be traceable to the participants who confirmed them. Reading a repository MUST NOT be required to finish the session or substitute for participant confirmation.
 - **FR-004**: HLDie MUST provide a draft when requested and deliver the finished HLD Markdown files in Slack after the shared finish confirmation. The output MUST follow the supplied templates' file and section structure, distinguish open or skipped items from settled content, and omit unfilled template prompts. Facilitator notes MUST stay separate and MUST NOT be shown before the session ends.
-- **FR-005**: When publishing is available, HLDie MUST offer to publish the finished HLD and communicate the participant-named destination and intended paths. It MUST NOT write before a participant agrees to publish and any applicable group or public confirmation is satisfied. An objection before confirmation MUST stop the pending publication; a public destination MUST require plain agreement after the warning. Only finished, non-abandoned sessions may be published.
+- **FR-005**: When publishing is available, HLDie MUST offer to publish the finished HLD and communicate the participant-named destination and intended paths. All nine HLD files MUST go directly under `docs/hld/` in that repository, with their template filenames. It MUST NOT write before a participant agrees to publish and any applicable group or public confirmation is satisfied. An objection before confirmation MUST stop the pending publication; a public destination MUST require plain agreement after the warning. Only finished, non-abandoned sessions may be published.
 - **FR-006**: On approved publication, HLDie MUST open or update a pull request in the eligible named repository with the same HLD Markdown files posted in Slack, preserving their contents exactly. It MUST report the pull request link, exclude facilitator notes and unrelated files, and neither write directly to the default branch nor merge the pull request.
 - **FR-007**: If publishing is unavailable or fails, HLDie MUST report the limitation or failure, keep the posted HLD available in Slack, and not retry without a participant request.
 
@@ -80,7 +87,7 @@ As a participant, I want to approve publication of the finished HLD to the named
 
 ## Assumptions
 
-- The author has already written the HLD templates. They, not STRIDEr's threat-modeling templates or the existing single-document example skill, determine the expected HLD file set and section structure. [NEEDS CLARIFICATION: Where is the authoritative authored HLD template set, including any separate file naming or layout guide needed to establish the expected files?] It was not located in this working copy.
+- The nine Markdown templates pasted by the author are authoritative. They, not STRIDEr's threat-modeling templates or the existing single-document example skill, determine the expected HLD file set and section structure. In numeric filename-prefix order: `00-index.md`, `01-scope-and-requirements.md`, `02-architecture-overview.md`, `03-operational-excellence.md`, `04-security.md`, `05-reliability.md`, `06-performance.md`, `07-cost-optimization.md`, and `08-risks-and-open-questions.md`.
 - The existing guided-session and publishing interactions are the defaults. A repository named for discussion is not permission to publish. The finish confirmation and publication approval are separate steps, and the existing additional confirmation rules still apply to group sessions and public destinations.
 - Live checks depend on a deployed Slack integration; the first real publication depends on publishing being enabled for an eligible GitHub repository. The HLD session still delivers Markdown when publishing is disabled.
 - Scope is the `hld` skill and the checks needed to prove its session and publishing behavior. Redesigning HLDie's persona, bringing in STRIDEr as a runtime dependency, automating design decisions, and merging pull requests are out of scope.
