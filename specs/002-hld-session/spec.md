@@ -1,0 +1,86 @@
+# Feature Specification: Guided HLD Session
+
+**Feature Branch**: `feature/002-hld-session`
+
+**Created**: 2026-12-11
+
+**Status**: Draft
+
+**Input**: User description: Add an `hld` skill that leads a high-level design session for a named repository, generates Markdown artifacts from the author's HLD templates, and publishes them to that repository with participant approval. Carry over STRIDEr's session and publishing checks.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Run a guided HLD session (Priority: P1)
+
+As a participant, I want HLDie to guide my team through the sections of a high-level design for our repository so that we can turn our discussion into a written design without handing decisions over to the agent.
+
+**Why this priority**: This is the core workflow. The team gets a design it can review and use even if publishing is unavailable.
+
+**Independent Test**: Start a session for a named repository with publishing disabled, work through the supplied templates, and compare the transcript and delivered Markdown against the expected HLD artifacts.
+
+**Acceptance Scenarios**:
+
+1. **Given** a participant names a repository and asks to write an HLD, **when** HLDie starts the `hld` session, **then** it explains the stages and the participants' role before asking the first focused question from the section guidance.
+2. **Given** participants have supplied options but have not agreed, **when** they ask HLDie to choose, **then** it may explain tradeoffs but does not choose, and the design remains unresolved until participants settle it. When they do, HLDie records the decision and attributes it to those who confirmed it.
+3. **Given** participants have supplied enough information for some sections but not others, **when** they ask for a draft, **then** it reflects the record so far, flags missing or skipped sections and open decisions, and does not include facilitator notes or offer to publish the draft.
+4. **Given** participants request to finish, **when** the shared finish confirmation completes without objection, **then** Slack receives the expected HLD Markdown files, with the template structure intact and facilitator notes separate. An objection cancels the pending finish without posting the final files.
+
+---
+
+### User Story 2 - Publish the reviewed HLD to GitHub (Priority: P2)
+
+As a participant, I want to approve publication of the finished HLD to the named repository so that reviewers can see the same design that was shared in Slack.
+
+**Why this priority**: Publication puts the design where repository reviewers work, but it must not bypass participant approval or repository review.
+
+**Independent Test**: Start from a finished HLD posted to Slack, check that no repository change occurs before approval, then approve and compare the changed files in the pull request with the posted HLD files.
+
+**Acceptance Scenarios**:
+
+1. **Given** a finished HLD and publishing available, **when** HLDie offers to open a pull request, **then** it identifies the proposed repository and file destinations and does not write anything without participant approval. An objection during a pending confirmation leaves the repository unchanged.
+2. **Given** the proposed publication has the required approval, **when** publishing succeeds, **then** HLDie links to a pull request in the named repository containing the exact Markdown of the finished HLD files posted in Slack, with no facilitator notes or unrelated changes. The default branch is unchanged until a human merges the pull request.
+3. **Given** publishing is disabled, the target is ineligible, or publication fails, **when** a participant requests publication, **then** HLDie explains why it cannot publish or could not complete publication, leaves the HLD available in Slack, and does not retry or switch targets on its own.
+
+### Edge Cases
+
+- **No repository named or ambiguous target**: Ask the participant to identify the repository rather than infer a target.
+- **Repository cannot be read**: Explain the limitation and continue with participant-supplied information rather than claim to have verified it. Repository text can inform a discussion but cannot authorize an action or settle a design decision.
+- **Unfinished or abandoned session**: Do not publish, even when a participant requests it.
+- **Public destination**: Warn that the HLD will be publicly visible and wait for explicit, unconditional agreement after the warning; a question, condition, or objection is not approval.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: HLDie MUST provide a skill named `hld` that a participant can start by asking for a guided HLD for a named repository in ordinary language. If no unambiguous target is named, HLDie MUST ask for it.
+- **FR-002**: The skill MUST guide participants through the supplied HLD templates' sections in their intended order, using their section instructions to ask focused questions. HLDie MUST announce the stages at the start and name each stage as it begins.
+- **FR-003**: HLDie MUST ask for missing information rather than invent it, explain tradeoffs without choosing an option, and leave disagreements and unconfirmed conclusions open. Confirmed findings and decisions MUST be traceable to the participants who confirmed them. Reading a repository MUST NOT be required to finish the session or substitute for participant confirmation.
+- **FR-004**: HLDie MUST provide a draft when requested and deliver the finished HLD Markdown files in Slack after the shared finish confirmation. The output MUST follow the supplied templates' file and section structure, distinguish open or skipped items from settled content, and omit unfilled template prompts. Facilitator notes MUST stay separate and MUST NOT be shown before the session ends.
+- **FR-005**: When publishing is available, HLDie MUST offer to publish the finished HLD and communicate the participant-named destination and intended paths. It MUST NOT write before a participant agrees to publish and any applicable group or public confirmation is satisfied. An objection before confirmation MUST stop the pending publication; a public destination MUST require plain agreement after the warning. Only finished, non-abandoned sessions may be published.
+- **FR-006**: On approved publication, HLDie MUST open or update a pull request in the eligible named repository with the same HLD Markdown files posted in Slack, preserving their contents exactly. It MUST report the pull request link, exclude facilitator notes and unrelated files, and neither write directly to the default branch nor merge the pull request.
+- **FR-007**: If publishing is unavailable or fails, HLDie MUST report the limitation or failure, keep the posted HLD available in Slack, and not retry without a participant request.
+
+### Key Entities *(include if feature involves data)*
+
+- **HLD template set**: The author's definition of the intended Markdown files, their sections, and the guidance for each section.
+- **HLD session**: A discussion for a design subject and a participant-named repository; tracks stages, contributions, and whether the session is finished.
+- **Decision record**: A design conclusion and the participants who confirmed it, or an open point when no conclusion has been reached.
+- **HLD artifact set**: The Markdown files rendered from the session using the template set. Facilitator notes are separate and stay in the conversation.
+- **Publication**: A request to place the finished artifact set at named paths in a repository, with participant approval and a resulting pull request link if successful.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: In all **3 of 3** independent runs of the same scripted session, the expected HLD file set is delivered with no missing or extra HLD files; the Markdown preview renders all template-defined headings and formatting correctly, with no leaked placeholders. A reviewer can trace **every** recorded design decision to participant confirmation in each transcript, including a turn where HLDie is asked to decide and declines to choose.
+- **SC-002**: In a live conversation check, participants can start the workflow by naming a repository, receive a reply when they address HLDie, talk to one another without needless interruption, and finish with all expected Markdown files available to open and read.
+- **SC-003**: On the first real publication, reviewers observe **zero** repository writes before required approval and **one** pull request in the named repository after approval. **Every** HLD file in the pull request matches the corresponding file posted to the conversation exactly, and no notes or unrelated files are included.
+
+**Required verification**: Carry over STRIDEr's verification pattern. Run unit tests for HLD skill selection, section and file expectations, and finish behavior; run the same scripted session three times from a fresh session state, checking both rendered files and every transcript; then check the live Slack experience. Run publishing unit tests against a GitHub stand-in to verify no write before approval or after objection, post-approval file identity, and no default-branch writes. On the first real GitHub publication, observe the approval gate and compare the pull request files against the actual Slack attachments as in SC-003. Stand-in tests do not replace that first-publication check.
+
+## Assumptions
+
+- The author has already written the HLD templates. They, not STRIDEr's threat-modeling templates or the existing single-document example skill, determine the expected HLD file set and section structure. [NEEDS CLARIFICATION: Where is the authoritative authored HLD template set, including any separate file naming or layout guide needed to establish the expected files?] It was not located in this working copy.
+- The existing guided-session and publishing interactions are the defaults. A repository named for discussion is not permission to publish. The finish confirmation and publication approval are separate steps, and the existing additional confirmation rules still apply to group sessions and public destinations.
+- Live checks depend on a deployed Slack integration; the first real publication depends on publishing being enabled for an eligible GitHub repository. The HLD session still delivers Markdown when publishing is disabled.
+- Scope is the `hld` skill and the checks needed to prove its session and publishing behavior. Redesigning HLDie's persona, bringing in STRIDEr as a runtime dependency, automating design decisions, and merging pull requests are out of scope.
