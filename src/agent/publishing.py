@@ -22,6 +22,7 @@ from pathlib import Path
 
 import publish
 from common.github import app as github_app
+from common.github import hld as gh
 from common.github.app import Failed
 from common.session import record as rec
 from common.session import render
@@ -31,6 +32,9 @@ from common.session.tools import _answers, _changes
 GUIDE = (Path(__file__).parent / "publishing.md").read_text(encoding="utf-8").strip()
 
 PUBLISH_TOOLS = ("request_publication", "resolve_publication")
+# For an HLD only: a participant's statement that files already in the repository
+# belong to the same design, so that they may be replaced.
+SAME_DESIGN_TOOL = "record_same_design"
 REASONS = ("group", "public", "other_session", "other_subject", "closed_before")
 
 NOT_SET_UP = (
@@ -162,6 +166,7 @@ class Publishing:
         self.publisher = publisher  # the agent's app on GitHub, or None where it has none
         self.publication = None     # for the log: {"outcome", "repository", "number"}, no more
         self.guide = GUIDE
+        self.hld = HldPublishing(self)
         if self.set_up:
             turn.after_finish.append(self._offer)
 
@@ -190,11 +195,13 @@ class Publishing:
         return self.publisher is not None and bool(self.publisher.set_up)
 
     def tools(self):
-        return {name: getattr(self, name) for name in PUBLISH_TOOLS}
+        return {name: getattr(self, name) for name in PUBLISH_TOOLS + (SAME_DESIGN_TOOL,)}
 
     def offered(self, record):
         """Return the tools to offer: both, for a finished session where publishing is set up."""
-        return PUBLISH_TOOLS if self.set_up and record is not None and record.finished else ()
+        if not (self.set_up and record is not None and record.finished):
+            return ()
+        return PUBLISH_TOOLS + ((SAME_DESIGN_TOOL,) if record.hld is not None else ())
 
     def lines(self, record):
         """Return what the model needs to know about publishing a session that has ended."""
@@ -204,6 +211,8 @@ class Publishing:
             return [NOT_SET_UP] if record.finished else []
         if not record.finished:
             return [ABANDONED_NOT_PUBLISHED]
+        if record.hld is not None:
+            return self.hld.lines(record)
         lines = []
         if publications(record):
             lines.append("Published to GitHub:")
@@ -236,6 +245,8 @@ class Publishing:
             session, rec.load_repositories(self.state), self.turn.today, self.turn.agent_name)
 
     def _offer(self, session):
+        if session.hld is not None:
+            return self.hld.offer(session)
         read = [r["name"] for r in rec.load_repositories(self.state) if r.get("listed")]
         which = (f"Propose the repository {read[0]}, which was read in this session; they may "
                  "agree or name another." if len(read) == 1 else "Ask which repository.")
@@ -365,6 +376,8 @@ class Publishing:
             repository: The repository's name, as the participant gave it.
             path: The file's path, only when a participant gave one. Leave empty otherwise.
         """
+        if session.hld is not None:
+            return self.hld.request(session, repository, path)
         drop_pending(session)
         return self._publish(session, repository, path)
 
@@ -376,6 +389,8 @@ class Publishing:
         Args:
             confirmed: True only when the message agrees as you were told it must. False when it objects, asks a question, adds a condition or is about something else.
         """
+        if session.hld is not None:
+            return self.hld.resolve(session, confirmed)
         waiting = pending(session)
         if not waiting:
             raise Refused("No publication is waiting. If the participants want one, they ask again.")
@@ -396,6 +411,350 @@ class Publishing:
                     "dropped and nothing was written. If they still want it, call "
                     "request_publication afresh.")
         return self._publish(session, waiting["repository"], waiting["path"], waiting["reasons"])
+
+    @_answers
+    @_changes
+    def record_same_design(self, session, statement: str) -> str:
+        """Record a participant's statement that HLD files already in the repository are an earlier version of this same design. Use only when a participant says so, in their words.
+
+        Args:
+            statement: What the participant said about the existing files, in their words.
+        """
+        return self.hld.same_design(session, statement)
+
+
+# --- an HLD: a frozen revision, to the bound repository, at fixed paths ---------
+#
+# What differs from a single document (specs/002-hld-session/contracts/):
+# - Only the repository bound when the session started, and only docs/hld/. Another
+#   repository needs a new session; no other path is offered.
+# - Only the current finished revision, and only once Slack's worker has recorded that
+#   every one of its files was delivered. The message that produced a revision cannot
+#   approve it.
+# - A correction clears the pending request first (record.py does that). The public
+#   warning is given for every revision, whoever it names.
+# - The approval is bound to a plan read from GitHub. It is read again before writing,
+#   and any change to it drops the approval.
+# - A failure is reported as it was found, and nothing is tried again.
+
+MAX_RECEIPTS_KEPT = 10
+HLD_REASONS = ("group", "public", "other_session", "closed_before")
+HLD_PROBLEMS = {
+    "not_set_up": NOT_PUBLISHED["not_set_up"],
+    "changed": "What is in the repository changed after it was checked, so nothing was written "
+               "and the approval no longer stands. Say so; they can ask again.",
+    "conflict": "Some files there could not be checked as belonging to this design.",
+    "bad_repository": "The repository bound to this session is not in the organisation your "
+                      "GitHub app publishes to, so it cannot be published there.",
+}
+
+
+def _short(url):
+    return url or ""
+
+
+class HldPublishing:
+    """The HLD's way of publishing, used by Publishing's tools when the session is an HLD."""
+
+    def __init__(self, owner):
+        self.owner = owner
+
+    @property
+    def state(self):
+        return self.owner.state
+
+    @property
+    def turn(self):
+        return self.owner.turn
+
+    # --- what the model is told -------------------------------------------------
+
+    def offer(self, session):
+        bound = session.hld["repository"]["fullName"]
+        paths = ", ".join(publish.hld_paths(session.schema.artifacts))
+        return (
+            f"Then offer, once, to open a pull request in {bound}, the repository of this session, "
+            f"that adds the {len(session.schema.artifacts.files)} files under {publish.HLD_FOLDER}/: "
+            f"{paths}. Say that a catalog entry is added beside them when the repository's own "
+            "catalog allows it, which is checked when they ask. Publish nothing until a participant "
+            "agrees, on a later message, once every file is in the thread; then call request_publication."
+        )
+
+    def lines(self, record):
+        hld = record.hld
+        lines = [f"Publishing: only to {hld['repository']['fullName']}, at {publish.HLD_FOLDER}/. "
+                 "Another repository needs a new session."]
+        revision = record.current_revision()
+        if revision:
+            whole = rec.delivered(self.state, hld["sessionId"], revision["id"], revision["setDigest"])
+            lines.append(
+                f"Slack {'has confirmed' if whole else 'has NOT confirmed'} that every file of "
+                f"{revision['id']} was delivered." + ("" if whole else
+                " It cannot be published until it has: offer to post the same files again with "
+                "write_document, and ask for agreement once they are all there.")
+            )
+        for receipt in hld["receipts"][-3:]:
+            if receipt.get("url"):
+                lines.append(f"Published {receipt['revisionId']}: {receipt['url']} ({receipt['outcome']}).")
+        waiting = hld.get("pendingPublication")
+        if waiting:
+            lines.append(
+                f"A publication of {waiting['revisionId']} is waiting on: "
+                + ", ".join(WAITING_ON[reason] for reason in waiting["reasons"])
+                + ". Settle it with resolve_publication on this message: false unless this message "
+                "agrees as you were told."
+            )
+        return lines
+
+    # --- the checks ----------------------------------------------------------------
+
+    def _refuse(self, reason, sentence=None):
+        self.owner.publication = {"repository": None, **(self.owner.publication or {}),
+                                  "outcome": reason, "number": None}
+        raise Refused(f"Nothing was published. {sentence or HLD_PROBLEMS.get(reason, '')} {STILL_HERE}".strip())
+
+    def _same_repository(self, session, asked):
+        bound = session.hld["repository"]
+        asked = (asked or "").strip()
+        asked = re.sub(r"^(https?://)?(www\.)?github\.com/", "", asked, flags=re.IGNORECASE).strip("/")
+        if asked.lower().endswith(".git"):
+            asked = asked[:-4]
+        if not asked:
+            return True
+        owner, slash, name = asked.rpartition("/")
+        if slash:
+            return f"{owner}/{name}".lower() == bound["fullName"].lower()
+        return name.lower() == bound["name"].lower()
+
+    def _ready(self, session, repository, path):
+        """Check what needs no GitHub, and return the current revision. Raises Refused."""
+        if not self.owner.set_up:
+            self._refuse("not_set_up")
+        if not session.finished:
+            self._refuse("not_finished", NOT_PUBLISHED["in_progress" if session.in_progress else "abandoned"])
+        bound = session.hld["repository"]["fullName"]
+        if not self._same_repository(session, repository):
+            self._refuse("other_repository",
+                         f"This HLD is for {bound} only. Publishing it to another repository needs a "
+                         "new session, started for that repository.")
+        if (path or "").strip().strip("/") not in ("", publish.HLD_FOLDER):
+            self._refuse("bad_path", f"An HLD goes to {publish.HLD_FOLDER}/ in {bound}, with its "
+                                     "template file names, and nowhere else.")
+        if session.hld["pendingCorrection"]:
+            self._refuse("correction", "The HLD was changed after its files were posted. Post the "
+                                       "revised files with post_revised_hld first.")
+        revision = session.current_revision()
+        if not rec.delivered(self.state, session.hld["sessionId"], revision["id"], revision["setDigest"]):
+            self._refuse("not_delivered",
+                         f"Slack has not confirmed that every file of {revision['id']} was delivered. "
+                         "Offer to post the same files again with write_document, and ask for "
+                         "agreement once they are all in the thread.")
+        if session["turn"] <= revision["producedOnTurn"]:
+            self._refuse("too_soon", f"{revision['id']} was only just posted. The participants agree "
+                                     "to publish it on a later message, once they have seen it.")
+        owner, _, name = bound.partition("/")
+        if owner.lower() != (self.owner.publisher.org or "").lower():
+            self._refuse("bad_repository")
+        return revision, name
+
+    def _plan(self, session, revision, name):
+        repo = self.owner.publisher.open(name)
+        plan = publish.hld_plan(repo, session, revision, session.hld["sameDesign"])
+        if plan.repository.lower() != session.hld["repository"]["fullName"].lower():
+            raise Failed("moved")
+        return repo, plan
+
+    def _reasons(self, session, plan):
+        reasons = []
+        if len(session.people()) > 1:
+            reasons.append("group")
+        if plan.survey.public:
+            reasons.append("public")  # for every revision, whoever it names
+        mine = {r.get("number") for r in session.hld["receipts"] if r.get("number")}
+        if plan.survey.open_pull and plan.survey.open_pull["number"] not in mine:
+            reasons.append("other_session")
+        if plan.survey.closed_pull:
+            reasons.append("closed_before")
+        return reasons
+
+    def _describe(self, plan):
+        paths = ", ".join(plan.files)
+        catalog = (f"with the catalog entry {plan.catalog_path} beside them" if plan.catalog_text is not None
+                   else f"without a catalog entry, because {plan.catalog_omitted}")
+        return f"{plan.repository}: {paths}, {catalog}"
+
+    def _say_first(self, plan, waiting):
+        say = [f"Tell the participants exactly what is about to be published: {waiting['revisionId']} of "
+               f"the HLD to {self._describe(plan)}."]
+        if "public" in waiting["reasons"]:
+            say.append(
+                f"Give the public warning: {plan.repository} is a public repository, so the pull "
+                "request will be readable by anyone from the moment it is opened, and the HLD "
+                "names the participants and who confirmed each finding and decision. This warning "
+                "is given for every revision."
+            )
+        if "other_session" in waiting["reasons"]:
+            say.append("Say that a pull request of yours for this HLD is already open there, opened "
+                       f"from another session: {_short(plan.survey.open_pull.get('url'))} . Ask whether "
+                       "to add this revision to it.")
+        if "closed_before" in waiting["reasons"]:
+            say.append("Say that the earlier pull request there was closed without being merged: "
+                       f"{_short(plan.survey.closed_pull.get('url'))} . Ask whether to open a new one.")
+        ending = UNLESS_OBJECTS if waiting["reasons"] == ["group"] else PLAIN_YES
+        return ("Pending. Nothing has been written to GitHub. Say all of this now, in one reply. "
+                + " ".join(say) + " " + ending)
+
+    def _blocked(self, session, plan):
+        session.hld["lastBlocked"] = {
+            "repository": plan.repository, "revisionId": plan.revision_id,
+            "paths": {p: plan.overwrites[p] for p in plan.blocked if p in plan.overwrites},
+        }
+        listed = ", ".join(plan.blocked)
+        structural = [p for p in plan.blocked if p not in plan.overwrites]
+        sentence = (f"These paths in {plan.repository} hold files that could not be checked as "
+                    f"belonging to this design, so none of the files were published: {listed}.")
+        if structural:
+            sentence += (" Some are not plain files, or sit where a folder must be: those must be "
+                         "moved by a person with rights on the repository.")
+        else:
+            sentence += (" If a participant says these files are an earlier version of this same "
+                         "design, call record_same_design with their words, then request_publication "
+                         "again. There is no other directory to publish to.")
+        self._refuse("conflict", sentence)
+
+    # --- the tools -------------------------------------------------------------------
+
+    def _attempt(self, session, revision, name, announced=None):
+        """Plan, check the gates, and publish unless something must be said first."""
+        try:
+            repo, plan = self._plan(session, revision, name)
+            self.owner.publication["repository"] = plan.survey.name
+            if plan.blocked:
+                self._blocked(session, plan)
+            reasons = self._reasons(session, plan)
+            if announced is None and reasons:
+                session.hld["pendingPublication"] = {
+                    "revisionId": revision["id"], "setDigest": revision["setDigest"],
+                    "fingerprint": plan.fingerprint, "announcedOnTurn": session["turn"],
+                    "requestedBy": self.turn.speaker, "requestMessageId": self.turn.message_id,
+                    "reasons": reasons, "public": plan.survey.public,
+                }
+                self.owner.publication["outcome"] = "pending"
+                return self._say_first(plan, session.hld["pendingPublication"])
+            if announced is not None:
+                if plan.fingerprint != announced["fingerprint"] or set(reasons) - set(announced["reasons"]):
+                    session.hld["pendingPublication"] = None
+                    raise Failed("changed")
+            result = publish.hld_carry_out(repo, plan, session, revision, self.turn.agent_name)
+        except Failed as problem:
+            session.hld["pendingPublication"] = None
+            sentence = NOT_PUBLISHED.get(problem.detail or problem.reason) or HLD_PROBLEMS.get(problem.reason)
+            self._refuse(problem.reason, sentence)
+        except gh.Incomplete as stopped:
+            session.hld["pendingPublication"] = None
+            return self._incomplete(session, revision, stopped)
+        session.hld["pendingPublication"] = None
+        return self._done(session, revision, plan, result, announced)
+
+    def _receipt(self, session, revision, **fields):
+        receipt = {"revisionId": revision["id"], "setDigest": revision["setDigest"],
+                   "requestedOnTurn": session["turn"], **fields}
+        session.hld["receipts"] = (session.hld["receipts"] + [receipt])[-MAX_RECEIPTS_KEPT:]
+        return receipt
+
+    def _done(self, session, revision, plan, result, announced):
+        self.owner.publication.update(outcome=result.outcome, number=result.number)
+        self._receipt(
+            session, revision, outcome=result.outcome, number=result.number, url=result.url,
+            branch=gh.BRANCH if result.url else None, commit=result.commit,
+            fingerprint=plan.fingerprint, reasons=(announced or {}).get("reasons", []),
+            announcedOnTurn=(announced or {}).get("announcedOnTurn"), approvedOnTurn=session["turn"],
+            blobs={path: gh.blob_sha(text) for path, text in plan.changes.items()},
+            reconciliation="complete",
+        )
+        catalog = (f" The catalog entry {plan.catalog_path} is included." if plan.catalog_text is not None
+                   else f" No catalog entry was included, because {plan.catalog_omitted}; say why.")
+        if result.outcome == gh.NO_CHANGE:
+            return (f"Nothing was written: the default branch of {plan.repository} already holds "
+                    f"exactly these files. There is nothing to publish and no pull request. Say so.")
+        if result.outcome == gh.CURRENT:
+            return (f"Nothing was written: the pull request {result.url} already holds exactly "
+                    f"{revision['id']}. Give the link and say so.")
+        if result.outcome == gh.UPDATED:
+            return (f"Published. {revision['id']} was added, whole, to the pull request that was "
+                    f"already open: {result.url} . Give the link, say it awaits review by someone with "
+                    "rights on the repository, and that you have merged nothing." + catalog)
+        return (f"Published. A pull request is open: {result.url} . It holds all "
+                f"{len(plan.files)} files of {revision['id']} under {publish.HLD_FOLDER}/. Give the "
+                "link, and say it awaits review by someone with rights on the repository; you have "
+                "merged nothing and the default branch is unchanged." + catalog)
+
+    def _incomplete(self, session, revision, stopped):
+        self.owner.publication.update(outcome="incomplete", number=stopped.number)
+        self._receipt(session, revision, outcome="incomplete", number=stopped.number, url=stopped.url,
+                      branch=gh.BRANCH, stage=stopped.stage,
+                      reconciliation={"branch": stopped.branch, "pull": stopped.pull})
+        branch = {
+            "unchanged": f"the branch {gh.BRANCH} does not hold the new files",
+            "complete": f"the branch {gh.BRANCH} holds all of the new files, whole",
+            "unknown": f"it could not be seen whether the branch {gh.BRANCH} holds the new files",
+        }[stopped.branch]
+        pull = {
+            "none": "no pull request is open",
+            "open": f"the pull request {stopped.url} is open, and shows a whole set, never part of one",
+            "unknown": "it could not be seen whether a pull request is open",
+        }[stopped.pull]
+        return (f"Not done. Publishing {revision['id']} did not complete. What could be seen "
+                f"afterwards: {branch}; {pull}. Say exactly this, add nothing, and do not try again "
+                f"unasked. {STILL_HERE}")
+
+    def request(self, session, repository, path):
+        session.hld["pendingPublication"] = None
+        self.owner.publication = {"outcome": None, "repository": None, "number": None}
+        revision, name = self._ready(session, repository, path)
+        return self._attempt(session, revision, name)
+
+    def resolve(self, session, confirmed):
+        waiting = session.hld.get("pendingPublication")
+        if not waiting:
+            raise Refused("No publication is waiting. If the participants want one, they ask again.")
+        self.owner.publication = {"outcome": None, "repository": None, "number": None}
+        if not confirmed:
+            session.hld["pendingPublication"] = None
+            self.owner.publication["outcome"] = "dropped"
+            return ("Dropped. Nothing was written to GitHub. Say so. If they ask again later, "
+                    "call request_publication afresh.")
+        if waiting["announcedOnTurn"] >= session["turn"]:
+            raise Refused("It was only just announced. Wait for the next message, and confirm then "
+                          "only if that message agrees.")
+        if session["turn"] > waiting["announcedOnTurn"] + 1:
+            session.hld["pendingPublication"] = None
+            self.owner.publication["outcome"] = "dropped"
+            return ("Not done. That was announced more than one message ago, so it has been dropped "
+                    "and nothing was written. If they still want it, call request_publication afresh.")
+        revision, name = self._ready(session, "", "")
+        if revision["id"] != waiting["revisionId"] or revision["setDigest"] != waiting["setDigest"]:
+            session.hld["pendingPublication"] = None
+            self._refuse("changed", "The HLD was revised after this was announced. The approval "
+                                    "was for the earlier files; ask afresh for the revised ones.")
+        return self._attempt(session, revision, name, announced=waiting)
+
+    def same_design(self, session, statement):
+        if session.hld is None or not session.finished:
+            raise Refused("This is only for publishing a finished HLD.")
+        blocked = session.hld.get("lastBlocked")
+        if not blocked or not blocked.get("paths"):
+            raise Refused("No existing files have been found in the way. Call request_publication first.")
+        text = " ".join(str(statement or "").split())[:300]
+        if not text:
+            raise Refused("Give the participant's words.")
+        evidence = {"participant": self.turn.speaker, "turn": session["turn"],
+                    "messageId": self.turn.message_id, "statement": text,
+                    "repository": blocked["repository"], "paths": dict(blocked["paths"])}
+        session.hld["sameDesign"] = (session.hld["sameDesign"] + [evidence])[-MAX_RECEIPTS_KEPT:]
+        return (f"Recorded {self.turn.speaker}'s statement that the files at "
+                + ", ".join(blocked["paths"]) + " are an earlier version of this design. It covers "
+                "those files as they are now. Call request_publication again.")
 
 
 def attach(turn, org, person_texts=None):
