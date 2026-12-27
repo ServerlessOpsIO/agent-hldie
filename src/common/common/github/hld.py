@@ -348,6 +348,15 @@ def _unmoved(repo, found, branch):
     return [p["number"] for p in opened] == ([found.open_pull["number"]] if found.open_pull else [])
 
 
+def writes_nothing(found, files):
+    """Say whether publishing would write nothing: the app's open pull request, or the default
+    branch with none open, already holds exactly the set."""
+    expected = _expected(found, files)
+    if found.open_pull and found.branch_sha:
+        return all(found.head.get(p) == a for p, a in expected.items())
+    return all(found.base.get(p) == a for p, a in expected.items())
+
+
 def publish(repo, found, files, title, body, message, branch=BRANCH):
     """Publish a set of files from what `survey` found. Return a Result.
 

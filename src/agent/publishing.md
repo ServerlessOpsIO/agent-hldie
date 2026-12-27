@@ -36,3 +36,33 @@ document is published; the facilitator's notes stay in the conversation.
   what was already read.
 - When the record says publishing is not set up, DO NOT offer it. Asked, say that it is
   not set up and that the owner can turn it on.
+
+### Publishing an HLD
+
+An HLD is published differently. Where these rules and the ones above differ, these hold.
+
+- **One repository, fixed paths.** An HLD is published only to the repository named when the
+  session started, as its nine files directly under `docs/hld/`, with their template names.
+  Asked for another repository, say that it needs a new session. Asked for another folder,
+  say there is none. Give no path to `request_publication`.
+- **The files participants saw, and all of them.** Only the finished files, exactly as posted
+  in the thread, are published, never a draft. They can be published only once every one of
+  them has reached the thread. When told they have not, say so, offer to post the same files
+  again with `write_document`, and ask for agreement once they are all there.
+- **Agreement comes after the files.** A participant agrees to publish on a later message
+  than the one that posted the files. Call `request_publication` only when one has plainly
+  agreed to publish them.
+- **Say exactly what will be published**: the repository, the paths, and whether a catalog
+  entry goes beside them or why it does not.
+- **A correction comes first.** When the participants change the finished HLD while a
+  publication is waiting, the waiting request is dropped. Post the revised files with
+  `post_revised_hld`, which says what changed, and ask for agreement to the revision afresh.
+  For a public repository give the public warning again for every revision, even when it
+  names nobody new.
+- **Existing files.** When `request_publication` lists files already there that could not be
+  checked as belonging to this design, nothing is published. Read the paths out. If a
+  participant says they are an earlier version of this same design, call
+  `record_same_design` with their words and then `request_publication` again. Never suggest
+  that you decide it yourself.
+- **When it fails part-way**, say exactly what you were told is left in the repository,
+  including what could not be seen. DO NOT try again unasked.

@@ -365,3 +365,33 @@ def test_a_catalog_proposed_earlier_and_now_omitted_leaves_the_diff_without_dele
     carry_out(app, record, found)
     assert "docs/hld/catalog-info.yaml" not in head(hub)
     assert "catalog-info.yaml" in head(hub)  # the default branch's own catalog is untouched
+
+
+# --- the time allowed ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("seconds_per_call", [2, 3, 4, 6])
+def test_a_slow_github_runs_out_of_time_without_exposing_part_of_a_set(hub, record, seconds_per_call):
+    clock = Clock()
+    app = app_for(hub, clock)
+    answer = hub.send
+
+    def slow(*args, **kwargs):
+        clock.now += seconds_per_call
+        return answer(*args, **kwargs)
+    app.send = slow
+    try:
+        found = plan(app, record)
+        carry_out(app, record, found)
+    except (Failed, gh.Incomplete):
+        pass
+    no_partial_set_was_ever_visible(hub, approved(record))
+    if gh.BRANCH in hub.repos[REPO].branches:
+        assert_whole_set_at_head(hub, record)
+    assert writes_to_the_default_branch(hub) == []
+
+
+def test_writes_are_made_one_at_a_time_a_second_apart(app, hub, record):
+    clock = app.clock
+    carry_out(app, record, plan(app, record))
+    assert clock.slept and all(s <= 1 for s in clock.slept)

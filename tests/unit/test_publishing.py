@@ -197,7 +197,9 @@ def test_the_publishing_guide_keeps_each_rule(phrase):
 def test_the_publishing_guide_names_its_tools_and_not_the_agent():
     import re
     named = set(re.findall(r"`([a-z]+_[a-z_]+)`", publishing.GUIDE))
-    assert named == set(publishing.PUBLISH_TOOLS)
+    assert set(publishing.PUBLISH_TOOLS) <= named
+    # The HLD's part also names its own tool and two of the session's.
+    assert named <= set(publishing.PUBLISH_TOOLS) | {publishing.SAME_DESIGN_TOOL} | set(tools.STATIC_TOOLS)
     assert prompt.AGENT_NAME not in publishing.GUIDE
 
 

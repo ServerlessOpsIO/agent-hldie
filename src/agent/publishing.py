@@ -508,10 +508,14 @@ class HldPublishing:
 
     # --- the checks ----------------------------------------------------------------
 
-    def _refuse(self, reason, sentence=None):
+    def _refusal(self, reason, sentence=None):
+        """Note the reason for the log and return the words of a refusal, for an answer that keeps the record."""
         self.owner.publication = {"repository": None, **(self.owner.publication or {}),
                                   "outcome": reason, "number": None}
-        raise Refused(f"Nothing was published. {sentence or HLD_PROBLEMS.get(reason, '')} {STILL_HERE}".strip())
+        return f"Nothing was published. {sentence or HLD_PROBLEMS.get(reason, '')} {STILL_HERE}".strip()
+
+    def _refuse(self, reason, sentence=None):
+        raise Refused(self._refusal(reason, sentence))
 
     def _same_repository(self, session, asked):
         bound = session.hld["repository"]
@@ -631,6 +635,12 @@ class HldPublishing:
             self.owner.publication["repository"] = plan.survey.name
             if plan.blocked:
                 self._blocked(session, plan)
+            if gh.writes_nothing(plan.survey, plan.changes):
+                # Nothing will be written, so there is nothing to agree to. This is also what a
+                # message handled twice finds: the pull request its first handling opened.
+                result = publish.hld_carry_out(repo, plan, session, revision, self.turn.agent_name)
+                session.hld["pendingPublication"] = None
+                return self._done(session, revision, plan, result, announced)
             reasons = self._reasons(session, plan)
             if announced is None and reasons:
                 session.hld["pendingPublication"] = {
@@ -646,10 +656,13 @@ class HldPublishing:
                     session.hld["pendingPublication"] = None
                     raise Failed("changed")
             result = publish.hld_carry_out(repo, plan, session, revision, self.turn.agent_name)
+        except Refused as refusal:  # blocked: what was found is kept, for record_same_design
+            session.hld["pendingPublication"] = None
+            return f"Not done. {refusal}"
         except Failed as problem:
             session.hld["pendingPublication"] = None
             sentence = NOT_PUBLISHED.get(problem.detail or problem.reason) or HLD_PROBLEMS.get(problem.reason)
-            self._refuse(problem.reason, sentence)
+            return "Not done. " + self._refusal(problem.reason, sentence)
         except gh.Incomplete as stopped:
             session.hld["pendingPublication"] = None
             return self._incomplete(session, revision, stopped)
@@ -735,8 +748,9 @@ class HldPublishing:
         revision, name = self._ready(session, "", "")
         if revision["id"] != waiting["revisionId"] or revision["setDigest"] != waiting["setDigest"]:
             session.hld["pendingPublication"] = None
-            self._refuse("changed", "The HLD was revised after this was announced. The approval "
-                                    "was for the earlier files; ask afresh for the revised ones.")
+            return "Not done. " + self._refusal(
+                "changed", "The HLD was revised after this was announced. The approval was for the "
+                           "earlier files; ask afresh for the revised ones.")
         return self._attempt(session, revision, name, announced=waiting)
 
     def same_design(self, session, statement):

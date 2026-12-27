@@ -53,7 +53,7 @@ class Both:
         self.publishing = publishing.Publishing(turn, app)
 
     def __getattr__(self, name):
-        if name in publishing.PUBLISH_TOOLS or name == "publication":
+        if name in publishing.PUBLISH_TOOLS + (publishing.SAME_DESIGN_TOOL,) or name == "publication":
             return getattr(self.publishing, name)
         return getattr(self.turn, name)
 
@@ -728,10 +728,10 @@ def hld_said(state, app, speaker=hx.ANA, text="", message_id=None):
     return Both(hx.next_message(state, speaker, text, message_id), app)
 
 
-def hld_finished(state, app, people=(hx.ANA,), repository="shortener"):
+def hld_finished(state, app, people=(hx.ANA,), repository="shortener", subject="URL shortener"):
     """Finish an HLD for a repository, with a confirmed decision. Return the finishing Both."""
     t = hx.turn_for(state, people[0], f"An HLD for ExampleOrg/{repository}", "m1")
-    assert t.start_session(hx.SKILL, "URL shortener", f"ExampleOrg/{repository}").startswith("Session")
+    assert t.start_session(hx.SKILL, subject, f"ExampleOrg/{repository}").startswith("Session")
     for name in people[1:]:
         hx.next_message(state, name, "hello")
     t = hx.next_message(state, people[0], "we will build it")
@@ -901,9 +901,7 @@ def test_a_replayed_approval_writes_nothing_more(state, hld_app, hld_hub):
     written = len(hld_hub.writes())
 
     rec.begin_message(state, "m11")  # the same message, delivered again: the session is put back
-    session = hx.load(state)
-    rec.save(state, session)
-    replay = Both(hx.turn_for(state, hx.BEN, "yes", "m11"), hld_app)
+    replay = Both(hx.next_message(state, hx.BEN, "yes", "m11"), hld_app)
     answer = replay.resolve_publication(True)
     assert "already" in answer.lower() and len(hld_hub.writes()) == written
     assert len(hld_hub.open_pulls("shortener")) == 1
@@ -954,11 +952,58 @@ def test_another_session_s_open_pull_request_needs_plain_agreement(state, hld_ap
     hld_said(other, hld_app, text="publish").request_publication("shortener")
     assert len(hld_hub.open_pulls("shortener")) == 1
 
-    hld_finished(state, hld_app)
+    hld_finished(state, hld_app, subject="Link shortener")
     deliver(state)
     answer = hld_said(state, hld_app, text="publish").request_publication("shortener")
     assert answer.startswith("Pending.") and "another session" in answer
     written = len(hld_hub.writes())
     answer = hld_said(state, hld_app, text="yes").resolve_publication(True)
-    assert answer.startswith(("Published.", "Nothing was written")) and len(hld_hub.writes()) >= written
+    assert answer.startswith("Published.") and "added, whole" in answer and len(hld_hub.writes()) > written
     assert len(hld_hub.open_pulls("shortener")) == 1
+    assert_published_exactly(hld_hub, state)
+
+
+def test_overwriting_files_needs_a_participant_s_statement_and_every_conflict_is_listed(
+        state, hld_app, hld_hub):
+    hld_hub.push("shortener", "main", {HLD_PATHS[1]: "# Old scope\n", HLD_PATHS[2]: "# Old architecture\n"})
+    hld_finished(state, hld_app)
+    deliver(state)
+    answer = hld_said(state, hld_app, text="publish").request_publication("shortener")
+    assert HLD_PATHS[1] in answer and HLD_PATHS[2] in answer and "record_same_design" in answer
+    assert hld_hub.writes() == []
+
+    t = hld_said(state, hld_app, hx.ANA, "those are our earlier HLD files for this same design")
+    assert "Recorded" in t.record_same_design("those are our earlier HLD files for this same design")
+    assert t.request_publication("shortener").startswith("Published.")
+    assert_published_exactly(hld_hub, state)
+    assert hx.load(state).hld["sameDesign"][0]["participant"] == hx.ANA
+
+
+def test_a_failed_publication_is_reported_as_found_and_not_tried_again(state, hld_app, hld_hub):
+    hld_finished(state, hld_app)
+    deliver(state)
+    hld_hub.fail(502, on="POST /repos/ExampleOrg/shortener/git/refs", accepted=True)
+    answer = hld_said(state, hld_app, text="publish").request_publication("shortener")
+    assert answer.startswith("Not done.") and "holds all of the new files" in answer
+    assert "no pull request is open" in answer and "do not try again" in answer
+    assert ERROR_TEXT not in answer
+    receipt = hx.load(state).hld["receipts"][-1]
+    assert receipt["outcome"] == "incomplete" and receipt["reconciliation"]["branch"] == "complete"
+    assert len([w for w in hld_hub.writes() if w[1].endswith("/git/refs")]) == 1
+
+
+def test_a_change_in_the_repository_after_the_announcement_drops_the_approval(state, hld_app, hld_hub):
+    hld_finished(state, hld_app, people=(hx.ANA, hx.BEN))
+    deliver(state)
+    hld_said(state, hld_app, hx.ANA, "publish").request_publication("shortener")
+    hld_hub.push("shortener", "main", {"src/app.py": "print(1)\n"})
+    answer = hld_said(state, hld_app, hx.BEN, "ok").resolve_publication(True)
+    assert answer.startswith("Not done.") and "changed" in answer
+    assert hld_hub.writes() == [] and hx.load(state).hld["pendingPublication"] is None
+
+
+def test_the_catalog_entry_is_announced_and_its_omission_explained(state, hld_app, hld_hub):
+    hld_finished(state, hld_app, people=(hx.ANA, hx.BEN))
+    deliver(state)
+    answer = hld_said(state, hld_app, hx.ANA, "publish").request_publication("shortener")
+    assert "without a catalog entry, because" in answer and "catalog-info.yaml" in answer
