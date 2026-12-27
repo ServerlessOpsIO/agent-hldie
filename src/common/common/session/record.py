@@ -87,7 +87,7 @@ class Record:
     # --- making and reading ---------------------------------------------------
 
     @classmethod
-    def start(cls, skill, schema, subject, speaker, today):
+    def start(cls, skill, schema, subject, speaker, today, message_id=None):
         """Return the record of a session that has just started, in its first stage."""
         stages = schema.stage_names
         data = {
@@ -112,6 +112,7 @@ class Record:
             data[HLD] = new_envelope(schema.artifacts.version)
         record = cls(data, schema)
         record.add_person(speaker)
+        record.note_turn(speaker, message_id)
         return record
 
     @classmethod

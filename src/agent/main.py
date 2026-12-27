@@ -247,6 +247,7 @@ def _answer(agent, payload, prompt, log, now):
     if session:
         session.next_turn()
         session.add_person(speaker)
+        session.note_turn(speaker, message_id)
         left = (ends_at - now).total_seconds() if ends_at else None
         if (session.in_progress and left is not None and 0 < left < END_WARNING_SECONDS
                 and not session["endWarned"]):
