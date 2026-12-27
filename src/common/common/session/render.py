@@ -11,7 +11,7 @@ Nothing in this module logs. The documents hold what people said and their names
 import re
 
 from common.session import schema as sch
-from common.session.record import ABANDONED, FINISHED
+from common.session.record import ABANDONED, CONFIRMED, FINISHED, OPEN
 
 EMPTY = "—"
 CHANGED = "†"
@@ -289,3 +289,116 @@ def facilitator_notes(record, agent_name):
         parts.append(heading)
         parts.append("\n".join(entries) if entries else "Nothing.")
     return "\n\n".join(parts) + "\n"
+
+
+# --- an artifact set: the files of a skill with an artifacts profile ---------
+#
+# Each file is its template's headings, in order and at their levels, with the
+# project's name in place of the template's placeholder. Under each heading comes
+# what the participants recorded for that section, or a plain word saying it is
+# empty, skipped or not yet discussed. The author's guidance is never written.
+# The same record always gives the same bytes: there is no date and no model here.
+
+ENTRY_LABELS = {"finding": "Finding", "decision": "Decision", "risk": "Risk", "question": "Open question"}
+
+
+def _entry_text(value):
+    """Return what a participant gave, made safe for one list item: no heading, no HTML."""
+    return _text(value).replace("<", "\\<")
+
+
+def _project(record):
+    return _entry_text(record["subject"]) or "Untitled"
+
+
+def _heading(record, slot):
+    return slot.heading.replace(sch.PROJECT_PLACEHOLDER, _project(record))
+
+
+def artifact_title(record, spec):
+    """Return the title a file of the set is posted with."""
+    index = record.schema.artifacts.files[0]
+    project = _heading(record, index.slots[0])
+    if spec.name == index.name:
+        return project
+    return f"{project}: {_heading(record, spec.slots[0])}"
+
+
+def confirmers(entry):
+    """Return the names of those who confirmed an entry, in the order they were given."""
+    return ", ".join(_entry_text(c["participant"]) for c in entry.get("confirmations") or [])
+
+
+def entry_line(entry):
+    """Return one design entry as a list item, with its status and who confirmed it."""
+    text = _entry_text(entry["text"])
+    kind = entry["kind"]
+    if kind == "input":
+        return f"- {entry['id']}: {text}"
+    if kind in ("finding", "decision"):
+        if entry["status"] == CONFIRMED:
+            return f"- **{ENTRY_LABELS[kind]}** ({entry['id']}): {text} _Confirmed by {confirmers(entry)}._"
+        return f"- **Open {kind}** ({entry['id']}): {text} _Open: not yet confirmed._"
+    return f"- **{ENTRY_LABELS[kind]}** ({entry['id']}): {text}"
+
+
+def _status_word(record):
+    if record["status"] == FINISHED:
+        return "Finished"
+    if record["status"] == ABANDONED:
+        return "Abandoned"
+    return "Draft"
+
+
+def _opening_note(record, agent_name):
+    repository = (record.hld or {}).get("repository") or {}
+    where = f" for `{repository['fullName']}`" if repository.get("fullName") else ""
+    open_count = sum(1 for e in record.hld["entries"] if e["status"] == OPEN)
+    lines = [
+        f"> Status: **{_status_word(record)}**. The high-level design{where}, written by the "
+        f"participants of a session led by {agent_name}, an AI agent.",
+        "> Each finding and decision names the participants who confirmed it. "
+        + (f"Open items: {open_count}." if open_count else "Nothing is left open."),
+    ]
+    return "\n".join(lines)
+
+
+def _empty_section(record, spec):
+    status = record["stages"].get(spec.stage, "not_started")
+    if status == "skipped":
+        return "_Skipped in the session._"
+    if status == "complete":
+        return "_Nothing recorded._"
+    return "_Not discussed in the session._" if record.ended else "_Not yet discussed._"
+
+
+def _contents(record):
+    files = record.schema.artifacts.files
+    return "\n".join(f"- [{_heading(record, spec.slots[0])}]({spec.name})" for spec in files[1:])
+
+
+def _slot_body(record, spec, slot, first, agent_name):
+    if slot.content == sch.CONTENTS:
+        return _contents(record)
+    if slot.content == sch.NONE:
+        return _opening_note(record, agent_name) if first else ""
+    entries = record.entries_in(slot.key)
+    if not entries:
+        return _empty_section(record, spec)
+    return "\n".join(entry_line(entry) for entry in entries)
+
+
+def artifact_file(record, spec, agent_name):
+    """Return one file of the set as it stands."""
+    first = spec.name == record.schema.artifacts.files[0].name
+    parts = []
+    for slot in spec.slots:
+        heading = "#" * slot.level + " " + _heading(record, slot)
+        body = _slot_body(record, spec, slot, first, agent_name)
+        parts.append(f"{heading}\n\n{body}" if body else heading)
+    return "\n\n".join(parts) + "\n"
+
+
+def artifact_files(record, agent_name):
+    """Return every file of the set, as [(name, markdown)] in the profile's order."""
+    return [(spec.name, artifact_file(record, spec, agent_name)) for spec in record.schema.artifacts.files]

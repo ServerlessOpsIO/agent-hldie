@@ -259,7 +259,8 @@ def _answer(agent, payload, prompt, log, now):
     )
 
     turn = Turn(state, speaker, loader.SKILLS, conversation_type, ends_text,
-                today=now.date().isoformat(), agent_name=prompts.AGENT_NAME)
+                today=now.date().isoformat(), agent_name=prompts.AGENT_NAME,
+                message_id=message_id, message_text=prompt, org=GITHUB_ORG or None)
 
     def person_texts():
         """What people have written: this message, and theirs among those still in view."""

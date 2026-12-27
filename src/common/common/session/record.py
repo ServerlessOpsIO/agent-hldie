@@ -22,6 +22,13 @@ FINISHED = "finished"
 ABANDONED = "abandoned"
 
 NOTE_KINDS = ("not_raised", "questioned_kept")
+# The kinds of design entry in a session of an artifact-set skill. A finding or a
+# decision is open until participants confirm it; a question is always open; an
+# input or a risk is recorded as the participant gave it.
+ENTRY_KINDS = ("input", "finding", "decision", "risk", "question")
+CONFIRMABLE = ("finding", "decision")
+RECORDED, OPEN, CONFIRMED = "recorded", "open", "confirmed"
+ENTRY_PREFIX = "E"
 FINDING_KINDS = ("differs", "not_mentioned")
 CHANGES = ("skip_stage", "finish", "abandon")
 
@@ -324,6 +331,14 @@ class Record:
     def remove(self, identifier):
         """Remove one entry or open question the participants withdraw."""
         identifier = _text(identifier, "The identifier")
+        if self.hld is not None and identifier.startswith(ENTRY_PREFIX) and identifier[1:].isdigit():
+            self.entry(identifier)
+            linked = [e["id"] for e in self.hld["entries"] if identifier in (e.get("links") or [])]
+            if linked:
+                raise Refused("It is named by " + ", ".join(linked) + ". Change or remove those first.")
+            self._before_hld_change()
+            self.hld["entries"] = [e for e in self.hld["entries"] if e["id"] != identifier]
+            return
         if identifier[:1] in ("H", "N", "R") and self.schema.kind_of(identifier) is None:
             raise Refused("Hints, notes and findings cannot be removed.")
         if identifier.startswith("Q") and self.schema.kind_of(identifier) is None:
@@ -348,6 +363,194 @@ class Record:
                 if missing:
                     found.append((item["id"], missing))
         return found
+
+    # --- the HLD: the repository and the design entries ----------------------
+
+    def _hld(self):
+        if self.hld is None:
+            raise Refused("This session's skill does not keep design entries.")
+        return self.hld
+
+    def bind_repository(self, full_name, speaker, message_id=None):
+        """Bind the session to the one repository a participant named. It cannot change afterwards."""
+        hld = self._hld()
+        owner, slash, name = _text(full_name, "The repository").partition("/")
+        if not slash or not owner or not name or "/" in name:
+            raise Refused("The repository must be given as owner/name.")
+        bound = hld["repository"]
+        if bound is not None:
+            if bound["fullName"].lower() == f"{owner}/{name}".lower():
+                return bound
+            raise Refused(
+                f"This session is for {bound['fullName']}. Another repository needs a new session."
+            )
+        hld["repository"] = {
+            "fullName": f"{owner}/{name}", "owner": owner, "name": name,
+            "boundOnTurn": self.data["turn"], "boundBy": speaker, "messageId": message_id or None,
+        }
+        return hld["repository"]
+
+    def entry(self, identifier):
+        for entry in self._hld()["entries"]:
+            if entry["id"] == identifier:
+                return entry
+        raise Refused(f"There is no entry {identifier}.")
+
+    def entries_in(self, key):
+        return [entry for entry in self._hld()["entries"] if entry["section"] == key]
+
+    def _section(self, key):
+        slot = self.schema.artifacts.slot(_text(key, "The section"))
+        if slot is None or slot.content != sch.ENTRIES:
+            keys = ", ".join(self.schema.artifacts.content_keys)
+            raise Refused(f"There is no section {key} to record in. The sections are: {keys}.")
+        return slot.key
+
+    def _before_hld_change(self):
+        """A change after the finish is a correction: the pending publication goes first."""
+        hld = self._hld()
+        if self.ended and self.finished:
+            hld["pendingPublication"] = None
+            hld["pendingCorrection"] = True
+
+    def _links(self, links):
+        found = [str(link).strip() for link in links or [] if str(link).strip()]
+        for link in found:
+            self.entry(link)
+        return found
+
+    def add_entry(self, section, kind, text, speaker, message_id=None, links=()):
+        """Record one design entry a participant gave, against a section of a file."""
+        hld = self._hld()
+        key = self._section(section)
+        kind = _one_of(kind, ENTRY_KINDS, "The kind")
+        text = _text(text, "The text")
+        links = self._links(links)
+        self._before_hld_change()
+        entry = {
+            "id": self._next_id(ENTRY_PREFIX),
+            "section": key,
+            "kind": kind,
+            "text": text,
+            "status": OPEN if kind in CONFIRMABLE or kind == "question" else RECORDED,
+            "source": {"participant": speaker, "turn": self.data["turn"], "messageId": message_id or None},
+            "confirmations": [],
+            "links": links,
+            "stage": self.data["stage"],
+        }
+        hld["entries"].append(entry)
+        return entry
+
+    def update_entry(self, identifier, text=None, section=None):
+        """Change an entry. A confirmed conclusion whose words change is open again."""
+        entry = self.entry(_text(identifier, "The identifier"))
+        text = text.strip() if isinstance(text, str) else ""
+        section = self._section(section) if isinstance(section, str) and section.strip() else None
+        if not text and not section:
+            raise Refused("Nothing to change was given.")
+        self._before_hld_change()
+        if section:
+            entry["section"] = section
+        if text and text != entry["text"]:
+            entry["text"] = text
+            if entry["status"] == CONFIRMED:
+                entry["status"], entry["confirmations"] = OPEN, []
+        return entry
+
+    def reopen_entry(self, identifier):
+        """Make a confirmed finding or decision open again, when a participant disagrees with it."""
+        entry = self.entry(_text(identifier, "The identifier"))
+        if entry["kind"] not in CONFIRMABLE:
+            raise Refused(f"{identifier} is not a finding or a decision.")
+        self._before_hld_change()
+        entry["status"], entry["confirmations"] = OPEN, []
+        return entry
+
+    def _spoke_since(self, name, turn):
+        """Return the latest turn of a person at or after a turn, or None when they have not spoken."""
+        spoken = [t for t in self._hld()["turns"] if t["speaker"] == name and t["turn"] >= turn]
+        return spoken[-1] if spoken else None
+
+    def confirm_entry(self, identifier, names, agent_name=None):
+        """Mark a finding or a decision as confirmed by participants who said so.
+
+        Each name must be a person in the session, not the agent, who has written a
+        message since the entry was recorded. That message is kept as the evidence.
+        """
+        entry = self.entry(_text(identifier, "The identifier"))
+        if entry["kind"] not in CONFIRMABLE:
+            raise Refused(f"{identifier} is not a finding or a decision: only those are confirmed.")
+        names = [name.strip() for name in (names if isinstance(names, (list, tuple)) else [names])
+                 if isinstance(name, str) and name.strip()]
+        names = list(dict.fromkeys(names))
+        if not names:
+            raise Refused("Name the participants who confirmed it.")
+        if agent_name and any(name.casefold() == agent_name.casefold() for name in names):
+            raise Refused("You are the agent, not a participant: you cannot confirm anything.")
+        unknown = [name for name in names if name not in self.people()]
+        if unknown:
+            raise Refused(
+                "Those named are not in this session: " + ", ".join(unknown)
+                + ". Those who can be named: " + ", ".join(self.people()) + "."
+            )
+        evidence, silent = [], []
+        for name in names:
+            spoken = self._spoke_since(name, entry["source"]["turn"])
+            if spoken is None:
+                silent.append(name)
+            else:
+                evidence.append({"participant": name, "turn": spoken["turn"], "messageId": spoken["messageId"]})
+        if silent:
+            raise Refused(
+                ", ".join(silent) + " has said nothing since it was recorded. Only people who said "
+                "they agree confirm it; silence is not agreement."
+            )
+        self._before_hld_change()
+        entry["status"], entry["confirmations"] = CONFIRMED, evidence
+        return entry
+
+    # --- the HLD: frozen revisions ---------------------------------------------
+
+    def current_revision(self):
+        """Return the newest finished revision, or None."""
+        hld = self.hld
+        if hld is None or not hld["currentRevision"]:
+            return None
+        return next((r for r in hld["revisions"] if r["id"] == hld["currentRevision"]), None)
+
+    def revision(self, identifier):
+        hld = self.hld or {"revisions": []}
+        return next((r for r in hld["revisions"] if r["id"] == identifier), None)
+
+    def freeze_revision(self, files, change_summary=""):
+        """Keep the exact bytes of a finished artifact set as a new revision, and return it.
+
+        files is the ordered [(name, markdown)] the renderer gave. A frozen revision is
+        never laid out again: sharing it again, or publishing it, uses these bytes.
+        """
+        hld = self._hld()
+        if not self.finished:
+            raise Refused("Only a finished session's files are frozen.")
+        files = [(str(name), str(markdown)) for name, markdown in files]
+        if [name for name, _ in files] != list(self.schema.artifacts.names):
+            raise Refused("The files are not the skill's set, in order.")
+        identifier = self._next_id("r")
+        revision = {
+            "id": identifier,
+            "number": int(identifier[1:]),
+            "sessionId": hld["sessionId"],
+            "templateVersion": hld["templateVersion"],
+            "producedOnTurn": self.data["turn"],
+            "status": "finished",
+            "files": [{"name": name, "markdown": markdown, "digest": digest(markdown)}
+                      for name, markdown in files],
+            "setDigest": set_digest(files),
+            "changeSummary": " ".join(str(change_summary or "").split()),
+        }
+        hld["revisions"] = (hld["revisions"] + [revision])[-MAX_REVISIONS_KEPT:]
+        hld["currentRevision"] = identifier
+        hld["pendingCorrection"] = False
+        return revision
 
     # --- open questions, hints, notes, findings -------------------------------
 

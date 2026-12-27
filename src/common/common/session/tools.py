@@ -19,10 +19,12 @@ hold what people said. A failure is logged by its type alone.
 import functools
 import inspect
 import logging
+import re
 
 from strands import tool
 from strands.tools.tools import PythonAgentTool
 
+from common.github.public import named_in
 from common.session import record as rec
 from common.session import render
 from common.session import schema as sch
@@ -54,6 +56,10 @@ SOMETHING_WENT_WRONG = (
     "That could not be done because of a fault, not because of what was asked. "
     "Tell the participants it was not recorded and carry on."
 )
+
+
+_OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+_REPOSITORY = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 
 
 def add_tool(kind_name):
@@ -124,7 +130,8 @@ class Turn:
     """
 
     def __init__(self, state, speaker, skills, conversation_type=DIRECT_MESSAGE,
-                 thread_ends_at=None, today=None, agent_name="The agent"):
+                 thread_ends_at=None, today=None, agent_name="The agent", message_id=None,
+                 message_text=None, org=None):
         self.state = state
         self.speaker = speaker
         self.skills = skills
@@ -134,6 +141,15 @@ class Turn:
         self.agent_name = agent_name
         self.documents = []
         self.tool_calls = 0
+        # The message this request answers: its identifier, kept as evidence of who
+        # confirmed what, and its words, in which a repository must be named to be bound.
+        self.message_id = message_id
+        self.message_text = message_text
+        # The GitHub organisation of the deployment, which a bare repository name belongs to.
+        self.org = org or None
+        # For a frozen artifact set attached to this reply: what Slack's worker must
+        # confirm it delivered whole. None for anything else.
+        self.delivery = None
         # What an optional part of the agent adds (see main.EXTENSIONS). Each
         # function in after_finish is given the record when a session is
         # finished, and returns a sentence for the model that is added to the
@@ -166,13 +182,40 @@ class Turn:
             return next(iter(self.skills))
         raise Refused("Say which skill the session uses. One of: " + ", ".join(self.skills) + ".")
 
+    def _repository(self, text):
+        """Return owner/name for the repository a participant named in this message, or refuse."""
+        text = (text or "").strip()
+        text = re.sub(r"^(https?://)?(www\.)?github\.com/", "", text, flags=re.IGNORECASE).strip("/")
+        if text.lower().endswith(".git"):
+            text = text[:-4]
+        if not text:
+            raise Refused(
+                "No repository was given. Ask which repository the HLD is for, and start when a "
+                "participant names one."
+            )
+        owner, slash, name = text.rpartition("/")
+        if not slash:
+            if not self.org:
+                raise Refused("Ask for the repository as owner/name, as GitHub spells it.")
+            owner = self.org
+        if (not _OWNER.match(owner) or not _REPOSITORY.match(name) or name in (".", "..")
+                or "/" in owner):
+            raise Refused("That is not a repository's name. Ask for it as owner/name, as GitHub spells it.")
+        if self.message_text is not None and not named_in(name, [self.message_text], owner):
+            raise Refused(
+                f"No participant named {owner}/{name} in this message. Ask which repository the "
+                "HLD is for, and start when a participant names it."
+            )
+        return f"{owner}/{name}"
+
     @_answers
-    def start_session(self, skill: str, subject: str) -> str:
+    def start_session(self, skill: str, subject: str, repository: str = "") -> str:
         """Start a session with one of your skills. Use only when someone asks for one.
 
         Args:
             skill: The name of the skill the session uses, as given under AVAILABLE SKILLS.
             subject: The name of what the session is about, as the person gave it.
+            repository: For a skill that writes for a repository, such as hld: the repository a participant named in this message, as they wrote it. Leave empty otherwise.
         """
         skill = self._skill(skill)
         schema = self.skills[skill].schema
@@ -192,7 +235,10 @@ class Turn:
                 "again on their next message."
             )
 
-        session = Record.start(skill, schema, subject, self.speaker, self.today)
+        bound = self._repository(repository) if schema.artifacts is not None else None
+        session = Record.start(skill, schema, subject, self.speaker, self.today, self.message_id)
+        if bound:
+            session.bind_repository(bound, self.speaker, self.message_id)
         rec.save(self.state, session)
         repositories = rec.load_repositories(self.state)
         for repository in repositories:
