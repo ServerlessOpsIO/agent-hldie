@@ -355,3 +355,47 @@ def test_without_an_organisation_there_is_no_publishing(remembered, model, conte
     finish_session(model, context)
     assert publishing.NOT_SET_UP in model.calls[-1]["system"]
     assert all(not PUBLISH & set(call["tools"]) for call in model.calls)
+
+
+# --- the hld skill, through the entry point (spec 002) --------------------------------
+
+import hld_example as hx  # noqa: E402
+
+
+@pytest.fixture
+def hld_hub(hub, monkeypatch, model):
+    hub.add("shortener")
+    monkeypatch.setattr(main.loader, "SKILLS", hx.SKILLS)
+    return hub
+
+
+def finish_hld(model, context):
+    say(model, [("start_session", {"skill": "hld", "subject": "URL shortener", "repository": "shortener"})],
+        "Opening.")
+    main.invoke({"prompt": "an HLD for shortener", "speakerName": ANA, "messageId": "m1"}, context)
+    say(model, [("request_change", {"action": "finish"})], "About to post.")
+    main.invoke({"prompt": "finish", "speakerName": ANA, "messageId": "m2"}, context)
+    say(model, [("resolve_change", {"confirmed": True})], "Posted. Shall I open a pull request?")
+    return main.invoke({"prompt": "ok", "speakerName": ANA, "messageId": "m3"}, context)
+
+
+def test_an_hld_is_offered_for_its_repository_and_published_only_once_slack_has_every_file(
+        remembered, hld_hub, model, context, records):
+    reply = finish_hld(model, context)
+    assert "ExampleOrg/shortener" in tool_answer(model) and "docs/hld/" in tool_answer(model)
+    delivery = reply["delivery"]
+
+    say(model, [("request_publication", {"repository": "shortener"})], "Slack does not have every file yet.")
+    main.invoke({"prompt": "yes publish", "speakerName": ANA, "messageId": "m4"}, context)
+    assert "Slack" in tool_answer(model) and hld_hub.writes() == []
+
+    receipt = {key: delivery[key] for key in ("sessionId", "revisionId", "setDigest")}
+    assert main.invoke({"deliveryReceipt": receipt}, context)["kind"] == "delivery_recorded"
+
+    say(model, [("request_publication", {"repository": "shortener"})], "Published.")
+    main.invoke({"prompt": "yes publish", "speakerName": ANA, "messageId": "m5"}, context)
+    assert tool_answer(model).startswith("Published.")
+    assert records.json[-1]["publication"] == "opened"
+    pulled = hld_hub.repos["shortener"].files("docs/hld")
+    for document, name in zip(reply["documents"], hx.PROFILE.names):
+        assert pulled[f"docs/hld/{name}"] == document["markdown"]

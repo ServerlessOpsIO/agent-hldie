@@ -764,7 +764,7 @@ def assert_published_exactly(hub, state, name="shortener"):
 
 def test_the_finish_offers_to_publish_to_the_bound_repository_under_docs_hld(state, hld_app):
     t = hld_finished(state, hld_app)
-    answer = t.turn.documents and t.publishing._offer(hx.load(state))
+    answer = t.publishing._offer(hx.load(state))
     assert "ExampleOrg/shortener" in answer and "docs/hld/" in answer
     assert "00-index.md" in answer
 
@@ -781,7 +781,7 @@ def test_another_repository_needs_a_new_session(state, hld_app, hld_hub, reposit
     hld_finished(state, hld_app)
     deliver(state)
     answer = hld_said(state, hld_app, text=f"publish to {repository}").request_publication(repository)
-    assert "new session" in answer and hld_hub.calls == [] or hld_hub.writes() == []
+    assert "new session" in answer
     assert hld_hub.writes() == []
 
 
