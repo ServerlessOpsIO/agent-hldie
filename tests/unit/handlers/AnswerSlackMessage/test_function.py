@@ -925,3 +925,128 @@ def test_no_document_reaches_a_log(mock_fn, mock_event, mock_context, agent, cap
     mock_fn.handler(mention(mock_event), mock_context)
     logged = everything_logged(caplog, capsys)
     assert 'kingfisher' not in logged and 'review-shop' not in logged
+
+
+### An HLD's nine files and the record of their delivery (spec 002: FR-005)
+import hashlib  # noqa: E402
+
+HLD_NAMES = ['00-index.md', '01-scope-and-requirements.md', '02-architecture-overview.md',
+             '03-operational-excellence.md', '04-security.md', '05-reliability.md', '06-performance.md',
+             '07-cost-optimization.md', '08-risks-and-open-questions.md']
+HLD_FILES = [{'filename': name, 'title': f'Shop HLD: {name}',
+              'markdown': f'# Part {number}\r\n\nThe egret  stays.\n'} for number, name in enumerate(HLD_NAMES)]
+HLD_NOTES = {'filename': 'facilitator-notes-shop.md', 'title': "Facilitator's notes: Shop",
+             'markdown': "# Facilitator's notes: Shop\n"}
+
+
+def hld_delivery(files=HLD_FILES):
+    return {'sessionId': 'hld-session-1', 'revisionId': 'r1', 'setDigest': 'f' * 64,
+            'files': [{'filename': f['filename'],
+                       'digest': hashlib.sha256(f['markdown'].encode('utf-8')).hexdigest()} for f in files]}
+
+
+@pytest.fixture()
+def receipts(mocker):
+    '''What the worker records with the agent once Slack has every file.'''
+    return mocker.patch('src.handlers.AnswerSlackMessage.function.agentcore.record_delivery',
+                        return_value=True)
+
+
+def test_the_nine_files_are_uploaded_in_order_unchanged_with_the_notes_after(
+    mock_fn, mock_event, mock_context, slack, agent, receipts, caplog
+):
+    agent.replies = [AgentReply('answer', REPLY, 'r-1', HLD_FILES + [HLD_NOTES], hld_delivery())]
+    event = mention(mock_event)
+
+    mock_fn.handler(event, mock_context)
+
+    assert [u[3] for u in slack.uploads] == HLD_NAMES + [HLD_NOTES['filename']]
+    assert [u[5] for u in slack.uploads[:9]] == [f['markdown'] for f in HLD_FILES]
+    data = queued(event)
+    receipts.assert_called_once_with(
+        agent.asked[0]['session'],
+        {'sessionId': 'hld-session-1', 'revisionId': 'r1', 'setDigest': 'f' * 64},
+        {'eventId': data['eventId'], 'ts': data['ts']},
+    )
+    assert outcome(caplog) == ('answered', None)
+    assert last_record(caplog)['deliveryRecorded'] is True
+
+
+def test_a_failed_middle_upload_still_tries_the_rest_and_records_no_delivery(
+    mock_fn, mock_event, mock_context, slack, agent, receipts, caplog, capsys
+):
+    agent.replies = [AgentReply('answer', REPLY, 'r-1', HLD_FILES + [HLD_NOTES], hld_delivery())]
+    slack.uploads_that_fail = {HLD_NAMES[4]}
+
+    mock_fn.handler(mention(mock_event), mock_context)
+
+    tried = [step[3] for step in slack.done if step[0] in ('upload', 'upload failed')]
+    assert tried == HLD_NAMES + [HLD_NOTES['filename']]
+    assert slack.posts == [REPLY, text.DOCUMENT_NOT_POSTED]
+    receipts.assert_not_called()
+    assert outcome(caplog) == ('failed', 'document_not_posted')
+    assert last_record(caplog)['deliveryRecorded'] is False
+    logged = everything_logged(caplog, capsys)
+    assert 'egret' not in logged and '04-security' not in logged
+
+
+def test_files_whose_bytes_do_not_match_the_frozen_set_record_no_delivery(
+    mock_fn, mock_event, mock_context, slack, agent, receipts, caplog
+):
+    changed = [dict(f) for f in HLD_FILES]
+    delivery = hld_delivery()
+    changed[2]['markdown'] += 'tampered'
+    agent.replies = [AgentReply('answer', REPLY, 'r-1', changed, delivery)]
+
+    mock_fn.handler(mention(mock_event), mock_context)
+
+    receipts.assert_not_called()
+    assert last_record(caplog)['deliveryRecorded'] is False
+
+
+def test_a_failed_notes_upload_does_not_stop_the_nine_being_recorded(
+    mock_fn, mock_event, mock_context, slack, agent, receipts, caplog
+):
+    agent.replies = [AgentReply('answer', REPLY, 'r-1', HLD_FILES + [HLD_NOTES], hld_delivery())]
+    slack.uploads_that_fail = {HLD_NOTES['filename']}
+
+    mock_fn.handler(mention(mock_event), mock_context)
+
+    receipts.assert_called_once()
+    assert outcome(caplog) == ('failed', 'document_not_posted')
+
+
+def test_a_delivery_the_agent_could_not_record_is_logged_as_not_recorded(
+    mock_fn, mock_event, mock_context, slack, agent, receipts, caplog
+):
+    agent.replies = [AgentReply('answer', REPLY, 'r-1', HLD_FILES, hld_delivery())]
+    receipts.return_value = False
+
+    mock_fn.handler(mention(mock_event), mock_context)
+
+    assert last_record(caplog)['deliveryRecorded'] is False
+    assert outcome(caplog) == ('answered', None)
+
+
+def test_sharing_the_same_frozen_set_again_records_that_revision_once_it_is_whole(
+    mock_fn, mock_event, mock_context, slack, agent, receipts, caplog
+):
+    agent.replies = [AgentReply('answer', REPLY, 'r-1', HLD_FILES, hld_delivery())]
+    slack.uploads_that_fail = {HLD_NAMES[4]}
+    mock_fn.handler(mention(mock_event), mock_context)
+    receipts.assert_not_called()
+
+    slack.uploads_that_fail = set()
+    mock_fn.handler(mention(mock_event), mock_context)
+
+    receipts.assert_called_once()
+    assert receipts.call_args.args[1]['revisionId'] == 'r1'
+
+
+def test_a_reply_without_a_frozen_set_records_nothing(
+    mock_fn, mock_event, mock_context, slack, agent, receipts, caplog
+):
+    agent.replies = [AgentReply('answer', REPLY, 'r-1', HLD_FILES)]
+    mock_fn.handler(mention(mock_event), mock_context)
+    receipts.assert_not_called()
+    assert 'deliveryRecorded' not in last_record(caplog)
