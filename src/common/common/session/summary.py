@@ -7,7 +7,7 @@ to lead from, and silent about what must not be given away.
 Nothing in this module logs.
 """
 
-from common.session.render import name_of, value_text, words
+from common.session.render import confirmers, name_of, value_text, words
 
 NO_SESSION = "No session is in progress in this conversation."
 
@@ -67,6 +67,44 @@ def _hints_and_notes(record):
     return lines
 
 
+def _entry_line(entry):
+    if entry["status"] == "confirmed":
+        status = f"confirmed by {confirmers(entry)}"
+    elif entry["kind"] in ("finding", "decision"):
+        status = "OPEN, not yet confirmed"
+    else:
+        status = entry["status"]
+    return f"{entry['id']} [{entry['section']}] {entry['kind']}, {status}: {entry['text']}"
+
+
+def hld_lines(record):
+    """Return what the model is told of an artifact-set session: repository, sections, entries, files."""
+    hld, profile = record.hld, record.schema.artifacts
+    bound = hld["repository"]
+    lines = [
+        f"Repository: {bound['fullName']}, named by {bound['boundBy']}. It is the only repository "
+        "this HLD is for; another needs a new session." if bound else
+        "Repository: none named yet. Ask which repository the HLD is for."
+    ]
+    spec = profile.file_for_stage(record["stage"]) if record.in_progress else None
+    if spec is not None:
+        keys = [f"{slot.key} ({slot.heading})" for slot in spec.slots if slot.content == "entries"]
+        lines.append(f"Sections of this stage, in {spec.name}: " + "; ".join(keys) + ".")
+    elif record.in_progress:
+        lines.append("Every section can be recorded in: " + ", ".join(profile.content_keys) + ".")
+    lines += _lines("Entries:", [_entry_line(entry) for entry in hld["entries"]])
+    still_open = [e["id"] for e in hld["entries"] if e["status"] == "open"]
+    if still_open:
+        lines.append("Open: " + ", ".join(still_open) + ".")
+    revision = record.current_revision()
+    if revision:
+        lines.append(f"Finished files posted as revision {revision['id']}.")
+    if hld["pendingCorrection"]:
+        lines.append("The HLD has changed since those files were posted. When the corrections are "
+                     "made, call post_revised_hld with a summary of what changed.")
+    return lines
+
+
 def summarise(record, repositories=None, thread_ends_at=None, warn_end=False):
     """Return the text the model is given about the session."""
     if record is None:
@@ -92,6 +130,8 @@ def summarise(record, repositories=None, thread_ends_at=None, warn_end=False):
                 f"Pending: {pending['action']}, announced. Confirm it with resolve_change if this "
                 "message does not object; drop it if it does."
             )
+        if record.hld is not None:
+            lines += hld_lines(record)
         for kind in schema.kinds.values():
             lines += _lines(f"{kind.title}:", [item_line(record, i) for i in record.items_of(kind.name)])
         lines += _lines("Open questions:", [f"{q['id']}: {q['text']}" for q in record["openQuestions"]])

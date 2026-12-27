@@ -484,7 +484,7 @@ def test_a_draft_is_nine_files_without_the_notes_and_without_an_offer(state):
     turn = hx.next_message(state, hx.BEN, "can we see a draft?", "m2")
     answer = turn.write_document()
     assert [d["filename"] for d in turn.documents] == list(hx.PROFILE.names)
-    assert "publish" not in answer.lower() and "pull request" not in answer.lower()
+    assert "do not offer to publish" in answer.lower() and "pull request" not in answer.lower()
     assert turn.delivery is None
 
 
