@@ -701,3 +701,264 @@ def test_publishing_logs_nothing(state, app, github, caplog):
     said(state, app).request_publication("billing", "security/secret-path.md")
     for secret in ("Ana Souza", "forged token", "secret-path", ERROR_TEXT, "ghs_fake", "Login service"):
         assert secret not in caplog.text
+
+# --- the hld skill: approval of an exact, delivered revision (spec 002: FR-005, FR-008) -----
+
+import hld_example as hx  # noqa: E402
+
+HLD_PATHS = [f"docs/hld/{name}" for name in hx.PROFILE.names]
+
+
+@pytest.fixture
+def hld_hub():
+    hub = FakeGitHub()
+    hub.add("shortener")
+    hub.add("shortener-public", public=True)
+    hub.add("other")
+    yield hub
+    hub.check()
+
+
+@pytest.fixture
+def hld_app(hld_hub):
+    return app_for(hld_hub, Clock())
+
+
+def hld_said(state, app, speaker=hx.ANA, text="", message_id=None):
+    return Both(hx.next_message(state, speaker, text, message_id), app)
+
+
+def hld_finished(state, app, people=(hx.ANA,), repository="shortener"):
+    """Finish an HLD for a repository, with a confirmed decision. Return the finishing Both."""
+    t = hx.turn_for(state, people[0], f"An HLD for ExampleOrg/{repository}", "m1")
+    assert t.start_session(hx.SKILL, "URL shortener", f"ExampleOrg/{repository}").startswith("Session")
+    for name in people[1:]:
+        hx.next_message(state, name, "hello")
+    t = hx.next_message(state, people[0], "we will build it")
+    t.add_entry("intro", "decision", "Build a shortener service.")
+    t = hx.next_message(state, people[-1], "agreed")
+    t.confirm_entry("E1", [people[-1]])
+    t.request_change("finish")
+    t = hld_said(state, app, people[0], "ok")
+    t.resolve_change(True)
+    return t
+
+
+def deliver(state, revision_id=None):
+    """What Slack's worker does once every file of the revision is uploaded."""
+    session = hx.load(state)
+    revision = session.revision(revision_id) if revision_id else session.current_revision()
+    rec.record_delivery(state, session.hld["sessionId"], revision["id"], revision["setDigest"], {"eventId": "Ev"})
+
+
+def head_files(hub, name, branch="docs/hld"):
+    return hub.repos[name].files(branch)
+
+
+def assert_published_exactly(hub, state, name="shortener"):
+    revision = hx.load(state).current_revision()
+    files = head_files(hub, name)
+    for f in revision["files"]:
+        assert files[f"docs/hld/{f['name']}"] == f["markdown"]
+
+
+def test_the_finish_offers_to_publish_to_the_bound_repository_under_docs_hld(state, hld_app):
+    t = hld_finished(state, hld_app)
+    answer = t.turn.documents and t.publishing._offer(hx.load(state))
+    assert "ExampleOrg/shortener" in answer and "docs/hld/" in answer
+    assert "00-index.md" in answer
+
+
+def test_nothing_is_published_where_publishing_is_not_set_up(state, hld_app, hld_hub):
+    hld_finished(state, hld_app)
+    deliver(state)
+    answer = Both(hx.next_message(state, hx.ANA, "publish"), None).request_publication("shortener")
+    assert answer.startswith("Not done. Nothing was published.") and hld_hub.writes() == []
+
+
+@pytest.mark.parametrize("repository", ["other", "ExampleOrg/other", "SomeoneElse/shortener"])
+def test_another_repository_needs_a_new_session(state, hld_app, hld_hub, repository):
+    hld_finished(state, hld_app)
+    deliver(state)
+    answer = hld_said(state, hld_app, text=f"publish to {repository}").request_publication(repository)
+    assert "new session" in answer and hld_hub.calls == [] or hld_hub.writes() == []
+    assert hld_hub.writes() == []
+
+
+@pytest.mark.parametrize("path", ["docs/design", "docs/hld/index.md", "README.md"])
+def test_the_paths_are_fixed(state, hld_app, hld_hub, path):
+    hld_finished(state, hld_app)
+    deliver(state)
+    answer = hld_said(state, hld_app, text="publish").request_publication("shortener", path)
+    assert "docs/hld/" in answer and answer.startswith("Not done.")
+    assert hld_hub.writes() == []
+
+
+def test_a_session_in_progress_or_abandoned_is_not_published(state, hld_app, hld_hub):
+    hx.started(state)
+    answer = hld_said(state, hld_app, text="publish the draft").request_publication("shortener")
+    assert "finished" in answer and hld_hub.writes() == []
+    t = hld_said(state, hld_app, text="abandon")
+    t.request_change("abandon")
+    hld_said(state, hld_app, hx.BEN, "ok").resolve_change(True)
+    answer = hld_said(state, hld_app, text="publish").request_publication("shortener")
+    assert "abandoned" in answer and hld_hub.writes() == []
+
+
+def test_approval_is_refused_until_slack_confirms_all_nine_files(state, hld_app, hld_hub):
+    hld_finished(state, hld_app)
+    answer = hld_said(state, hld_app, text="publish it").request_publication("shortener")
+    assert answer.startswith("Not done.") and "Slack" in answer and "write_document" in answer
+    assert hld_hub.writes() == [] and hld_hub.calls == []
+
+
+def test_completion_recorded_for_another_revision_does_not_count(state, hld_app, hld_hub):
+    hld_finished(state, hld_app)
+    session = hx.load(state)
+    rec.record_delivery(state, session.hld["sessionId"], "r9", session.current_revision()["setDigest"], {})
+    rec.record_delivery(state, session.hld["sessionId"], "r1", "0" * 64, {})
+    answer = hld_said(state, hld_app, text="publish it").request_publication("shortener")
+    assert "Slack" in answer and hld_hub.writes() == []
+
+
+def test_a_failed_upload_then_the_same_files_shared_again_then_fresh_approval(state, hld_app, hld_hub):
+    finish = hld_finished(state, hld_app)
+    first = finish.turn.delivery
+    # The worker's fifth upload failed: no completion was recorded for r1.
+    answer = hld_said(state, hld_app, text="publish it").request_publication("shortener")
+    assert "Slack" in answer and hld_hub.writes() == []
+
+    again = hld_said(state, hld_app, text="post the files again")
+    again.write_document()
+    assert again.turn.delivery == first  # the same frozen set, byte for byte
+    deliver(state)  # this time every upload succeeded
+
+    answer = hld_said(state, hld_app, text="yes, publish it").request_publication("shortener")
+    assert answer.startswith("Published."), answer
+    assert len(hld_hub.open_pulls("shortener")) == 1
+    assert_published_exactly(hld_hub, state)
+
+
+def test_the_finishing_message_itself_cannot_approve(state, hld_app, hld_hub):
+    finish = hld_finished(state, hld_app)
+    deliver(state)
+    answer = finish.request_publication("shortener")
+    assert answer.startswith("Not done.") and hld_hub.writes() == []
+
+
+def test_with_several_participants_the_request_waits_for_a_later_message_without_objection(
+        state, hld_app, hld_hub):
+    hld_finished(state, hld_app, people=(hx.ANA, hx.BEN))
+    deliver(state)
+    t = hld_said(state, hld_app, hx.ANA, "yes publish it")
+    answer = t.request_publication("shortener")
+    assert answer.startswith("Pending.") and "ExampleOrg/shortener" in answer and "docs/hld/" in answer
+    assert t.resolve_publication(True).startswith("Not done.")  # not on the same message
+    assert hld_hub.writes() == []
+
+    objection = hld_said(state, hld_app, hx.BEN, "no, wait")
+    assert objection.resolve_publication(False).startswith("Dropped.")
+    assert hld_hub.writes() == []
+
+    hld_said(state, hld_app, hx.ANA, "ok now publish").request_publication("shortener")
+    answer = hld_said(state, hld_app, hx.BEN, "fine").resolve_publication(True)
+    assert answer.startswith("Published."), answer
+    assert_published_exactly(hld_hub, state)
+
+
+def test_a_public_destination_is_warned_about_and_needs_plain_agreement(state, hld_app, hld_hub):
+    hld_finished(state, hld_app, repository="shortener-public")
+    deliver(state)
+    answer = hld_said(state, hld_app, text="publish it").request_publication("shortener-public")
+    assert answer.startswith("Pending.") and "public" in answer and "PLAIN" not in answer
+    assert "names the participants" in answer
+    conditional = hld_said(state, hld_app, text="yes but remove my name")
+    assert conditional.resolve_publication(False).startswith("Dropped.")
+    assert hld_hub.writes() == []
+
+    hld_said(state, hld_app, text="publish it").request_publication("shortener-public")
+    answer = hld_said(state, hld_app, text="yes").resolve_publication(True)
+    assert answer.startswith("Published.") and hld_hub.open_pulls("shortener-public")
+
+
+def test_an_approval_more_than_one_message_later_is_stale(state, hld_app, hld_hub):
+    hld_finished(state, hld_app, people=(hx.ANA, hx.BEN))
+    deliver(state)
+    hld_said(state, hld_app, hx.ANA, "publish").request_publication("shortener")
+    hld_said(state, hld_app, hx.BEN, "lunch?")
+    answer = hld_said(state, hld_app, hx.ANA, "go").resolve_publication(True)
+    assert "more than one message ago" in answer and hld_hub.writes() == []
+
+
+def test_a_replayed_approval_writes_nothing_more(state, hld_app, hld_hub):
+    hld_finished(state, hld_app, people=(hx.ANA, hx.BEN))
+    deliver(state)
+    hld_said(state, hld_app, hx.ANA, "publish", "m10").request_publication("shortener")
+    rec.begin_message(state, "m11")
+    t = hld_said(state, hld_app, hx.BEN, "yes", "m11")
+    assert t.resolve_publication(True).startswith("Published.")
+    rec.end_message(state)
+    written = len(hld_hub.writes())
+
+    rec.begin_message(state, "m11")  # the same message, delivered again: the session is put back
+    session = hx.load(state)
+    rec.save(state, session)
+    replay = Both(hx.turn_for(state, hx.BEN, "yes", "m11"), hld_app)
+    answer = replay.resolve_publication(True)
+    assert "already" in answer.lower() and len(hld_hub.writes()) == written
+    assert len(hld_hub.open_pulls("shortener")) == 1
+
+
+def test_a_correction_while_pending_cancels_and_needs_fresh_agreement_with_a_new_warning(
+        state, hld_app, hld_hub):
+    hld_finished(state, hld_app, repository="shortener-public")
+    deliver(state)
+    first = hld_said(state, hld_app, text="publish").request_publication("shortener-public")
+    assert "public" in first
+
+    fix = hld_said(state, hld_app, text="yes publish, but first change E1 to a library")
+    fix.update_entry("E1", text="Build a shortener library.")
+    assert hx.load(state).hld["pendingPublication"] is None
+    assert fix.resolve_publication(True).startswith("Not done.")  # the correction comes first
+    revised = fix.post_revised_hld("E1 is now a library, not a service.")
+    assert "r2" in revised and "E1 is now a library" in revised
+    assert [d["filename"] for d in fix.turn.documents] == list(hx.PROFILE.names)
+    assert fix.turn.delivery["revisionId"] == "r2"
+    assert hld_hub.writes() == []
+
+    deliver(state)
+    assert fix.request_publication("shortener-public").startswith("Not done.")  # the correction's own turn
+    again = hld_said(state, hld_app, text="publish the revision").request_publication("shortener-public")
+    assert again.startswith("Pending.") and "public" in again and "names the participants" in again
+    assert hld_hub.writes() == []
+    answer = hld_said(state, hld_app, text="yes").resolve_publication(True)
+    assert answer.startswith("Published.")
+    assert_published_exactly(hld_hub, state, "shortener-public")
+    assert "library" in head_files(hld_hub, "shortener-public")["docs/hld/00-index.md"]
+
+
+def test_a_revision_delivered_in_part_cannot_be_approved(state, hld_app, hld_hub):
+    hld_finished(state, hld_app)
+    deliver(state)
+    fix = hld_said(state, hld_app, text="change E1")
+    fix.update_entry("E1", text="Build a shortener library.")
+    fix.post_revised_hld("E1 changed.")
+    answer = hld_said(state, hld_app, text="publish").request_publication("shortener")
+    assert "Slack" in answer and hld_hub.writes() == []  # r1's completion does not count for r2
+
+
+def test_another_session_s_open_pull_request_needs_plain_agreement(state, hld_app, hld_hub):
+    other = FakeState()
+    hld_finished(other, hld_app)
+    deliver(other)
+    hld_said(other, hld_app, text="publish").request_publication("shortener")
+    assert len(hld_hub.open_pulls("shortener")) == 1
+
+    hld_finished(state, hld_app)
+    deliver(state)
+    answer = hld_said(state, hld_app, text="publish").request_publication("shortener")
+    assert answer.startswith("Pending.") and "another session" in answer
+    written = len(hld_hub.writes())
+    answer = hld_said(state, hld_app, text="yes").resolve_publication(True)
+    assert answer.startswith(("Published.", "Nothing was written")) and len(hld_hub.writes()) >= written
+    assert len(hld_hub.open_pulls("shortener")) == 1
