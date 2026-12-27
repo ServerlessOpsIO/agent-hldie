@@ -11,7 +11,7 @@ description: "Dependency-ordered implementation and verification tasks for Guide
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [ ] T001 Set up the Python 3.14 Pipenv environment from `Pipfile`, run the existing unit baseline via `pipenv run test-unit`, and confirm `src/agent/Dockerfile` packages `src/agent/skills/hld/` and its nested templates/references without a new runtime dependency. Use the existing YAML parser and fake-model/GitHub seams; do not introduce a new service or store.
+- [X] T001 Set up the Python 3.14 Pipenv environment from `Pipfile`, run the existing unit baseline via `pipenv run test-unit`, and confirm `src/agent/Dockerfile` packages `src/agent/skills/hld/` and its nested templates/references without a new runtime dependency. Use the existing YAML parser and fake-model/GitHub seams; do not introduce a new service or store.
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
