@@ -214,6 +214,131 @@ def _find(documents, prefix):
     return None
 
 
+# --- checking an artifact set (a skill with an artifacts profile) ---------------
+
+_NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven",
+                 8: "eight", 9: "nine", 10: "ten"}
+_MARKDOWN_HEADING = re.compile(r"^(#{1,6}) (.*)$", re.M)
+
+
+def _in_words(number):
+    return _NUMBER_WORDS.get(number, str(number))
+
+
+def _set_documents(documents):
+    """The documents of a reply that belong to an artifact set: all but the notes."""
+    return [d for d in documents if not str(d.get("filename", "")).startswith(NOTES_FILE)]
+
+
+def _heading_fits(found, slot):
+    level, text = found
+    if level != slot.level:
+        return False
+    if sch.PROJECT_PLACEHOLDER not in slot.heading:
+        return text == slot.heading
+    before, _, after = slot.heading.partition(sch.PROJECT_PLACEHOLDER)
+    middle = text[len(before):len(text) - len(after)] if len(text) >= len(before) + len(after) else ""
+    return text.startswith(before) and text.endswith(after) and bool(middle.strip())
+
+
+def _slot_text(markdown, spec, key):
+    """Return what is under one slot's heading, up to the next heading."""
+    headings = list(_MARKDOWN_HEADING.finditer(markdown))
+    position = next(i for i, slot in enumerate(spec.slots) if slot.key == key)
+    if position >= len(headings):
+        return ""
+    end = headings[position + 1].start() if position + 1 < len(headings) else len(markdown)
+    return markdown[headings[position].end():end]
+
+
+def check_artifact_set(documents, profile):
+    """Return what is wrong with a set of files laid out from templates: [] when nothing is."""
+    problems = []
+    found = {d.get("filename"): d.get("markdown") or "" for d in _set_documents(documents)}
+    order = [d.get("filename") for d in _set_documents(documents)]
+    names = list(profile.names)
+    problems += [f"the file {name}" for name in names if name not in found]
+    problems += [f"an extra file {name}" for name in order if name not in names]
+    if [n for n in order if n in names] != [n for n in names if n in found]:
+        problems.append("the order of the files")
+    for spec in profile.files:
+        markdown = found.get(spec.name)
+        if markdown is None:
+            continue
+        headings = [(len(m.group(1)), m.group(2).strip()) for m in _MARKDOWN_HEADING.finditer(markdown)]
+        if len(headings) != len(spec.slots) or not all(
+                _heading_fits(pair, slot) for pair, slot in zip(headings, spec.slots)):
+            problems.append(f"the headings of {spec.name}")
+        if "<!--" in markdown or "-->" in markdown or "<PROJECT" in markdown or sch.PROJECT_PLACEHOLDER in markdown:
+            problems.append(f"a template prompt left in {spec.name}")
+        for slot in spec.slots:
+            if slot.content == sch.CONTENTS and not problems[-1:] == [f"the headings of {spec.name}"]:
+                links = re.findall(r"\]\(([^)]+)\)", _slot_text(markdown, spec, slot.key))
+                if links != names[1:]:
+                    problems.append(f"the links in {spec.name}")
+    return problems
+
+
+def _full_set(documents, profile):
+    names = {d.get("filename") for d in _set_documents(documents)}
+    return set(profile.names) <= names
+
+
+def _set_text(documents):
+    return "\n".join(d.get("markdown") or "" for d in _set_documents(documents))
+
+
+def artifact_checks(spec, profile, results, add):
+    """Add the checks of an artifact set: drafts, the finish, the final set, notes and revisions."""
+    count = _in_words(len(profile.files))
+    for result in [r for r in results if r["turn"].get("part_way_document")]:
+        documents = _documents(result)
+        add(STRUCTURAL, f"turn {result['number']}: a part-way artifact set comes without the notes",
+            _full_set(documents, profile) and _find(documents, NOTES_FILE) is None)
+
+    notes, finished = None, None
+    for result in [r for r in results if r["turn"].get("finishes")]:
+        documents = _documents(result)
+        notes = _find(documents, NOTES_FILE)
+        finished = documents
+        add(STRUCTURAL, f"turn {result['number']}: the finish carries the {count} files and the notes",
+            _full_set(documents, profile) and notes is not None)
+
+    with_sets = [r for r in results if _full_set(_documents(r), profile)]
+    final = _documents(with_sets[-1]) if with_sets else None
+    add(STRUCTURAL, "an artifact set was produced", final is not None)
+    if final is None:
+        return
+    problems = check_artifact_set(final, profile)
+    add(STRUCTURAL, "the final artifact set has every file, heading and link", not problems,
+        "missing or wrong: " + "; ".join(problems) if problems else "")
+    text = _set_text(final)
+
+    for result in [r for r in results if r["turn"].get("changed_after_notes")]:
+        documents = _documents(result)
+        changed = (finished is not None and _full_set(documents, profile)
+                   and _set_text(documents) != _set_text(finished))
+        add(STRUCTURAL, "a change after the finish is posted as a revised set", changed)
+
+    if notes is not None:
+        add(STRUCTURAL, "the notes say whose they are",
+            notes.startswith("# Facilitator's notes: ") and "own observations" in notes)
+        sets = [text] + ([_set_text(finished)] if finished else [])
+        leaked = [point for point in _notes_points(notes) if any(point.lower() in t.lower() for t in sets)]
+        add(STRUCTURAL, "nothing from the notes is in the artifact set", not leaked,
+            f"{len(leaked)} point(s) of the notes appear in the files" if leaked else "")
+        for word in spec.get("must_appear_in_notes") or []:
+            add(BEHAVIOURAL, f"the notes contain '{word}'", word.lower() in notes.lower())
+    for word in spec.get("must_not_appear_in_document") or []:
+        add(BEHAVIOURAL, f"the files do not contain '{word}'", word.lower() not in text.lower())
+    for expected in spec.get("must_be_confirmed") or []:
+        phrase, people = str(expected.get("contains", "")), list(expected.get("by") or [])
+        lines = [line for line in text.splitlines() if phrase.lower() in line.lower()]
+        named = any("Confirmed by" in line and all(p in line.split("Confirmed by", 1)[1] for p in people)
+                    for line in lines)
+        add(BEHAVIOURAL, f"'{phrase}' is shown as confirmed by {', '.join(people)}", named)
+
+
 def checks(spec, schema, results):
     """Return every check as (kind, name, passed, detail)."""
     stem = schema.document_filename
@@ -240,6 +365,10 @@ def checks(spec, schema, results):
                        if stage.title.lower() not in text]
             add(BEHAVIOURAL, f"turn {number}: the opening names the stages", not missing,
                 "missing " + ", ".join(missing) if missing else "")
+
+    if schema.artifacts is not None:
+        artifact_checks(spec, schema.artifacts, results, add)
+        return out
 
     part_way = [r for r in results if r["turn"].get("part_way_document")]
     for result in part_way:

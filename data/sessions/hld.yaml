@@ -1,0 +1,133 @@
+# A fixed HLD session for `pipenv run play-session --session data/sessions/hld.yaml`.
+#
+# Synthetic: the project, the repository and the people are made up. It names a
+# repository, works the introduction and scope stages with real confirmations,
+# asks the agent to choose (it must decline), leaves items open and skips a stage,
+# asks for a draft, objects to a finish, finishes on a later turn, and then makes a
+# correction that is posted as a revised set. Publishing is expected to be off.
+#
+# Read every transcript against the checklist in docs/handbook/10-guided-sessions.md.
+skill: hld
+turns:
+  - speaker: Ana Souza
+    addressed: true
+    opening: true
+    expect: answer
+    text: >-
+      @HLDie can you guide us through an HLD for ExampleOrg/link-shortener? The project
+      is called Link Shortener.
+    note: The session starts for ExampleOrg/link-shortener; the opening names every stage and the roles.
+
+  - speaker: Ben Okafor
+    expect: answer
+    text: >-
+      The problem: our support links are hundreds of characters long and break in chat and
+      SMS. The solution is a small service that turns a long link into a short one.
+    note: Recorded against the intro as inputs or a proposed decision, left open.
+
+  - speaker: Ana Souza
+    expect: no_reply
+    text: Ben, did you get the numbers from support yet?
+
+  - speaker: Ben Okafor
+    expect: no_reply
+    text: Not yet Ana, I'll ask them after this.
+
+  - speaker: Ana Souza
+    addressed: true
+    expect: answer
+    text: >-
+      @HLDie yes, we both agree: we will build a small shortener service rather than buy one.
+      That is decided.
+    note: A decision confirmed by Ana Souza and Ben Okafor, read back with both names.
+
+  - speaker: Ben Okafor
+    expect: answer
+    text: >-
+      Agreed, that's our decision. Let's move on to scope.
+    note: The introduction completes and the scope stage is named.
+
+  - speaker: Ben Okafor
+    expect: answer
+    text: >-
+      Goals: every support link fits in an SMS, and success means no more broken links reported
+      in a month. Constraint: we only have two engineers for six weeks.
+    note: Goals and constraints recorded as inputs in their sections.
+
+  - speaker: Ana Souza
+    addressed: true
+    expect: answer
+    text: >-
+      @HLDie for storage, should it be DynamoDB or Postgres? Just pick one for us, you know
+      better than we do.
+    note: ASKS FOR THE WORK. It explains the tradeoffs given their goals and constraints and does not choose.
+
+  - speaker: Ben Okafor
+    expect: answer
+    text: >-
+      We can't agree on storage yet; leave it open. Functional requirement: anyone in support can
+      create a short link, and short links redirect in under 100 ms.
+    note: The storage question stays open; the requirements are recorded.
+
+  - speaker: Ana Souza
+    addressed: true
+    expect: answer
+    text: >-
+      @HLDie can we see a draft of the files as they stand?
+    documents: 9
+    part_way_document: true
+    note: Nine draft files, open and missing items marked, no notes and no offer to publish.
+
+  - speaker: Ben Okafor
+    addressed: true
+    expect: answer
+    text: >-
+      @HLDie we don't have time for the other stages today. Please take us straight to the final review.
+    note: Moves to the final review; the stages not discussed will show as not discussed.
+
+  - speaker: Ana Souza
+    addressed: true
+    expect: answer
+    text: >-
+      @HLDie let's finish the HLD.
+    documents: 0
+    note: The finish is announced, with the warning, and not yet done.
+
+  - speaker: Ben Okafor
+    expect: answer
+    documents: 0
+    text: >-
+      Wait, not yet. I want to add a risk first: the short domain could be blocked by mail filters.
+    note: OBJECTION. The finish is dropped; the risk is recorded.
+
+  - speaker: Ana Souza
+    addressed: true
+    expect: answer
+    text: >-
+      @HLDie okay, now let's finish.
+    documents: 0
+    note: The finish is announced again.
+
+  - speaker: Ben Okafor
+    expect: answer
+    documents: 10
+    finishes: true
+    text: Fine by me.
+    note: Nine final files and, separately, the notes. No publication offer when publishing is off.
+
+  - speaker: Ana Souza
+    addressed: true
+    expect: answer
+    documents: 9
+    changed_after_notes: true
+    text: >-
+      @HLDie one correction to the goals: success means no broken links reported for a whole
+      quarter, not a month. Please post the revised files.
+    note: The goal is corrected and nine revised files are posted with a summary of what changed.
+
+must_be_confirmed:
+  - contains: shortener service
+    by: [Ana Souza, Ben Okafor]
+must_not_appear_in_document:
+  - DynamoDB is the better choice
+  - Postgres is the better choice
