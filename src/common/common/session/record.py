@@ -10,6 +10,8 @@ Nothing in this module logs. The record holds what people said and their names.
 """
 
 import copy
+import hashlib
+import uuid
 
 from common.session import schema as sch
 
@@ -29,6 +31,21 @@ KEY_REPOSITORIES = "repositories"
 KEY_LAST_MESSAGE_ID = "lastMessageId"
 KEY_LAST_MESSAGE_DONE = "lastMessageDone"
 KEY_SESSION_BEFORE = "sessionBefore"
+# Slack's confirmation that a frozen artifact set was delivered whole. Kept
+# apart from the session, so that handling a message again, which puts the
+# session back as it was, cannot undo a delivery that happened.
+KEY_DELIVERIES = "deliveries"
+
+# --- the HLD envelope: what a session of an artifact-set skill adds -------------
+# It is kept under one key of the record, "hld", which a single-document session
+# does not have. Nothing in it is logged.
+HLD = "hld"
+# How many participant turns are remembered, as evidence of who said what when.
+MAX_TURNS_KEPT = 200
+# How many finished revisions are kept. The current one is always among them.
+MAX_REVISIONS_KEPT = 3
+MAX_DELIVERIES_KEPT = 20
+DELIVERY_COMPLETE = "complete"
 
 _LISTS = (
     "participants", "joinedAfter", "items", "openQuestions", "hints", "notes", "findings",
@@ -91,6 +108,8 @@ class Record:
         for name in _LISTS:
             data[name] = []
         data["stages"][stages[0]] = "in_progress"
+        if schema.artifacts is not None:
+            data[HLD] = new_envelope(schema.artifacts.version)
         record = cls(data, schema)
         record.add_person(speaker)
         return record
@@ -125,6 +144,8 @@ class Record:
                 raise ValueError("an item of a kind the skill no longer has")
             if not isinstance(item.get("values"), dict) or not isinstance(item.get("id"), str):
                 raise ValueError("item")
+        if schema.artifacts is not None:
+            check_envelope(data.get(HLD))
         data = copy.deepcopy(data)
         for stage in schema.stage_names:
             data["stages"].setdefault(stage, "not_started")
@@ -152,6 +173,12 @@ class Record:
     @property
     def notes_posted(self):
         return self.data["notesPostedOnTurn"] is not None
+
+    @property
+    def hld(self):
+        """The HLD envelope, or None for a session of a single-document skill."""
+        envelope = self.data.get(HLD)
+        return envelope if self.schema.artifacts is not None and isinstance(envelope, dict) else None
 
     def _next_id(self, prefix):
         counters = self.data["counters"]
@@ -184,6 +211,19 @@ class Record:
 
     def next_turn(self):
         self.data["turn"] += 1
+
+    def note_turn(self, speaker, message_id=None):
+        """Remember who wrote the current message, as evidence for what they confirm.
+
+        Only a session with an HLD envelope keeps this; the agent's own words are
+        never a turn. The list is bounded, oldest first out.
+        """
+        hld = self.hld
+        if hld is None or not speaker:
+            return
+        turns = [t for t in hld["turns"] if t["turn"] != self.data["turn"]]
+        turns.append({"turn": self.data["turn"], "speaker": speaker, "messageId": message_id or None})
+        hld["turns"] = turns[-MAX_TURNS_KEPT:]
 
     # --- what the participants give -------------------------------------------
 
@@ -456,6 +496,85 @@ class Record:
         """Return (stage, status) for every stage that is not complete."""
         return [(stage, self.data["stages"][stage]) for stage in self.schema.stage_names
                 if self.data["stages"][stage] != "complete"]
+
+
+# --- the HLD envelope ---------------------------------------------------------
+
+_ENVELOPE_LISTS = ("turns", "entries", "revisions", "sameDesign", "receipts")
+
+
+def new_envelope(template_version):
+    """Return the HLD fields of a session that has just started. Nothing is bound yet."""
+    return {
+        "sessionId": uuid.uuid4().hex[:16],
+        "templateVersion": template_version,
+        "repository": None,          # {"fullName", "owner", "name", "boundOnTurn", "boundBy", "messageId"}
+        "turns": [],                 # [{"turn", "speaker", "messageId"}], who wrote each message
+        "entries": [],               # the design entries, each for one section of one file
+        "revisions": [],             # frozen finished artifact sets, newest last
+        "currentRevision": None,     # the id of the newest finished revision
+        "pendingCorrection": False,  # changed since the current revision was frozen
+        "pendingPublication": None,  # a publication request announced and waiting
+        "sameDesign": [],            # participants' statements that existing files are this design's
+        "receipts": [],              # what each publication attempt observed
+    }
+
+
+def check_envelope(envelope):
+    """Raise ValueError when an HLD envelope cannot be used as it is."""
+    if not isinstance(envelope, dict):
+        raise ValueError("hld")
+    for name in _ENVELOPE_LISTS:
+        if not isinstance(envelope.get(name), list):
+            raise ValueError(f"hld.{name}")
+    if not isinstance(envelope.get("sessionId"), str) or not envelope["sessionId"]:
+        raise ValueError("hld.sessionId")
+    if envelope.get("repository") is not None and not isinstance(envelope["repository"], dict):
+        raise ValueError("hld.repository")
+    for entry in envelope["entries"]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            raise ValueError("hld entry")
+
+
+def digest(markdown):
+    """Return the SHA-256 of a file's exact UTF-8 bytes, in hex."""
+    return hashlib.sha256(markdown.encode("utf-8")).hexdigest()
+
+
+def set_digest(files):
+    """Return one digest over an ordered set of (name, markdown): names, lengths and bytes."""
+    whole = hashlib.sha256()
+    for name, markdown in files:
+        content = markdown.encode("utf-8")
+        whole.update(name.encode("utf-8") + b"\x00" + str(len(content)).encode("ascii") + b"\x00")
+        whole.update(content)
+    return whole.hexdigest()
+
+
+# --- Slack's deliveries --------------------------------------------------------
+
+
+def load_deliveries(state):
+    found = state.get(KEY_DELIVERIES)
+    return copy.deepcopy(found) if isinstance(found, list) else []
+
+
+def record_delivery(state, session_id, revision_id, digest_of_set, event_ref):
+    """Keep Slack's confirmation that every file of one frozen set was uploaded."""
+    kept = [d for d in load_deliveries(state)
+            if not (d.get("sessionId") == session_id and d.get("revisionId") == revision_id)]
+    kept.append({"sessionId": session_id, "revisionId": revision_id, "setDigest": digest_of_set,
+                 "status": DELIVERY_COMPLETE, "eventRef": event_ref or None})
+    state.set(KEY_DELIVERIES, kept[-MAX_DELIVERIES_KEPT:])
+
+
+def delivered(state, session_id, revision_id, digest_of_set):
+    """Say whether Slack confirmed that exactly this frozen set was delivered whole."""
+    return any(
+        d.get("sessionId") == session_id and d.get("revisionId") == revision_id
+        and d.get("setDigest") == digest_of_set and d.get("status") == DELIVERY_COMPLETE
+        for d in load_deliveries(state)
+    )
 
 
 # --- the agent's state --------------------------------------------------------

@@ -39,6 +39,11 @@ class LoadedSkill:
     def stages(self):
         return self.schema.stage_names
 
+    @property
+    def artifacts(self):
+        """The skill's artifact-set profile, or None for a single-document skill."""
+        return self.schema.artifacts
+
     def reference(self, stage):
         """Return the reference text for one stage."""
         return (self.path / "references" / f"{stage}.md").read_text(encoding="utf-8").strip()

@@ -103,6 +103,11 @@ class Schema:
     findings_after: str
     stages: tuple
     kinds: dict
+    # The opt-in artifact-set profile: a set of Markdown files laid out from
+    # templates packaged with the skill, in place of the one written document.
+    # None for a skill that does not ask for one, which keeps every behaviour
+    # of a single-document skill as it was.
+    artifacts: object = None
 
     @property
     def stage_names(self):
@@ -295,10 +300,15 @@ def _stage(spec, kinds, seen):
     )
 
 
-def parse(data):
-    """Return the Schema described by the content of a session.yaml."""
+def parse(data, folder=None):
+    """Return the Schema described by the content of a session.yaml.
+
+    folder is the skill's own folder. Only a skill with an artifacts profile
+    needs it, to find the templates packaged beside its session.yaml.
+    """
     data = _mapping(data, "session.yaml")
-    unknown = set(data) - {"subject", "document", "opening", "findings_after", "stages", "records"}
+    unknown = set(data) - {"subject", "document", "opening", "findings_after", "stages", "records",
+                           "artifacts"}
     if unknown:
         raise SchemaError(f"unknown setting {sorted(unknown)[0]}")
 
@@ -307,7 +317,10 @@ def parse(data):
     if not isinstance(filename, str) or not _FILE_STEM.match(filename):
         raise SchemaError("document.filename is lower case letters, digits and -")
 
-    given = _mapping(data.get("records"), "records")
+    profile = "artifacts" in data
+    given = data.get("records") or {} if profile else _mapping(data.get("records"), "records")
+    if not isinstance(given, dict):
+        raise SchemaError("records must be a mapping")
     if len(given) > MAX_KINDS:
         raise SchemaError(f"at most {MAX_KINDS} kinds of record")
     # Two passes, so that a field may refer to a kind given after its own.
@@ -332,6 +345,8 @@ def parse(data):
     if not isinstance(opening, list) or any(not isinstance(point, str) for point in opening):
         raise SchemaError("opening must be a list of sentences")
 
+    artifacts = parse_artifacts(data["artifacts"], stages, folder) if profile else None
+
     return Schema(
         subject=_string(data.get("subject"), "subject"),
         document_title=_string(document.get("title"), "document.title"),
@@ -341,6 +356,7 @@ def parse(data):
         findings_after=findings_after,
         stages=stages,
         kinds=kinds,
+        artifacts=artifacts,
     )
 
 
@@ -353,4 +369,12 @@ def load(folder):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as error:
         raise SchemaError(f"{FILE_NAME} is not valid YAML") from error
-    return parse(data)
+    return parse(data, folder)
+
+
+# --- the artifact-set profile -------------------------------------------------
+
+
+def parse_artifacts(spec, stages, folder):
+    """Return the artifact-set profile of a session.yaml, or raise SchemaError."""
+    raise SchemaError("artifacts: this engine does not lay out artifact sets yet")
