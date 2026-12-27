@@ -638,3 +638,50 @@ def test_an_agent_with_no_skills_still_has_its_own_tools_and_its_optional_parts(
     main.invoke({"prompt": "hi"}, context)
     assert model.calls[0]["tools"] == ["tell_the_time"]
     assert "start_session" not in model.calls[0]["tools"]
+
+
+# --- an HLD's frozen files and Slack's confirmation of their delivery (spec 002) -------
+
+import hld_example as hx  # noqa: E402
+
+
+@pytest.fixture
+def hld_skill(monkeypatch, model):
+    """The hld skill in place of the tests' own, which the model fixture gives."""
+    monkeypatch.setattr(loader, "SKILLS", hx.SKILLS)
+
+
+def finish_an_hld(model, context):
+    say(model, [("start_session", {"skill": "hld", "subject": "URL shortener", "repository": "shortener"})],
+        "Opening.")
+    main.invoke({"prompt": "an HLD for shortener please", "speakerName": hx.ANA, "messageId": "m1"}, context)
+    say(model, [("request_change", {"action": "finish"})], "About to post.")
+    main.invoke({"prompt": "let's finish", "speakerName": hx.ANA, "messageId": "m2"}, context)
+    say(model, [("resolve_change", {"confirmed": True})], "Posted.")
+    return main.invoke({"prompt": "ok", "speakerName": hx.ANA, "messageId": "m3"}, context)
+
+
+def test_a_finished_hld_reply_says_which_frozen_set_it_carries(hld_skill, model, remembered, context):
+    reply = finish_an_hld(model, context)
+    assert [d["filename"] for d in reply["documents"][:9]] == list(hx.PROFILE.names)
+    delivery = reply["delivery"]
+    assert delivery["revisionId"] == "r1"
+    assert [f["filename"] for f in delivery["files"]] == list(hx.PROFILE.names)
+
+
+def test_a_delivery_receipt_is_kept_for_its_exact_revision_without_calling_the_model(
+        hld_skill, model, remembered, context, records):
+    delivery = finish_an_hld(model, context)["delivery"]
+    calls = len(model.calls)
+    receipt = {key: delivery[key] for key in ("sessionId", "revisionId", "setDigest")}
+
+    wrong = main.invoke({"deliveryReceipt": {**receipt, "setDigest": "0" * 64}}, context)
+    assert wrong["kind"] == "delivery_refused"
+    kept = main.invoke({"deliveryReceipt": {**receipt, "eventRef": {"eventId": "Ev1", "ts": "1.2"}}}, context)
+    assert kept["kind"] == "delivery_recorded"
+
+    assert len(model.calls) == calls
+    state = remembered[-1].state
+    assert rec.delivered(state, receipt["sessionId"], "r1", receipt["setDigest"])
+    assert records.json[-1]["kind"] == "delivery_recorded"
+    assert "Ev1" not in json.dumps(records.json)

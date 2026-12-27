@@ -140,3 +140,43 @@ def test_documents_come_back_with_an_answer(runtime):
 def test_a_reply_without_documents_has_none(runtime):
     runtime(FakeRuntime({'kind': 'answer', 'text': 'a reply', 'documents': 'nonsense'}))
     assert agentcore.ask(SESSION, 'a question', 'U1').documents == []
+
+
+# --- a frozen set of files, and the confirmation of its delivery (spec 002) -----------
+
+DOC = {'filename': '00-index.md', 'title': 'Shop HLD', 'markdown': '# Shop HLD\n'}
+DELIVERY = {'sessionId': 's1', 'revisionId': 'r1', 'setDigest': 'a' * 64,
+            'files': [{'filename': '00-index.md', 'digest': 'b' * 64}]}
+
+
+def test_a_reply_says_which_frozen_set_it_carries(runtime):
+    runtime(FakeRuntime({'kind': 'answer', 'text': 'Posted.', 'documents': [DOC], 'delivery': DELIVERY}))
+    assert agentcore.ask(SESSION, 'ok', 'U1').delivery == DELIVERY
+
+
+@pytest.mark.parametrize('delivery', [None, 'r1', {'sessionId': 's1'}, {**DELIVERY, 'files': []},
+                                      {**DELIVERY, 'files': [{'filename': 1}]}])
+def test_a_malformed_or_missing_set_is_no_set(runtime, delivery):
+    runtime(FakeRuntime({'kind': 'answer', 'text': 'Posted.', 'documents': [DOC], 'delivery': delivery}))
+    assert agentcore.ask(SESSION, 'ok', 'U1').delivery is None
+
+
+def test_a_set_without_documents_is_no_set(runtime):
+    runtime(FakeRuntime({'kind': 'answer', 'text': 'Posted.', 'delivery': DELIVERY}))
+    assert agentcore.ask(SESSION, 'ok', 'U1').delivery is None
+
+
+def test_the_delivery_is_recorded_with_the_agent_in_the_same_session(runtime):
+    fake = runtime(FakeRuntime({'kind': 'delivery_recorded', 'requestId': 'r-2'}))
+    receipt = {'sessionId': 's1', 'revisionId': 'r1', 'setDigest': 'a' * 64}
+    assert agentcore.record_delivery(SESSION, receipt, {'eventId': 'Ev1', 'ts': '1.2'}) is True
+    [call] = fake.calls
+    assert call['runtimeSessionId'] == SESSION
+    assert json.loads(call['payload']) == {'deliveryReceipt': {**receipt, 'eventRef': {'eventId': 'Ev1', 'ts': '1.2'}}}
+
+
+@pytest.mark.parametrize('fake', [FakeRuntime({'kind': 'delivery_refused'}), FakeRuntime(error=RuntimeError('x')),
+                                  FakeRuntime({'kind': 'delivery_recorded'}, status=500)])
+def test_a_delivery_not_kept_is_reported_and_never_raises(runtime, fake):
+    runtime(fake)
+    assert agentcore.record_delivery(SESSION, {'sessionId': 's1'}, {}) is False

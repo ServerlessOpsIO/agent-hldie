@@ -17,6 +17,7 @@ name. They hold what people wrote and who they are.
 '''
 
 import datetime
+import hashlib
 import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -190,15 +191,45 @@ def _answer(
 
     # Every document is tried, even after one fails, and the person is told once.
     delivered = 0
+    uploaded: Dict[str, str] = {}
     for document in reply.documents:
         if api.upload(message.channel, message.reply_thread_ts(), document['filename'],
                       document['title'], document['markdown']):
             delivered += 1
+            uploaded[document['filename']] = document['markdown']
     record['documents'] = delivered
+    if reply.delivery is not None:
+        record['deliveryRecorded'] = _record_delivery(message, reply.delivery, uploaded, record)
     if delivered < len(reply.documents):
         post(text.DOCUMENT_NOT_POSTED)
         return OUTCOME_FAILED, REASON_DOCUMENT_NOT_POSTED
     return OUTCOME_ANSWERED, None
+
+
+def _digest(markdown: str) -> str:
+    return hashlib.sha256(markdown.encode('utf-8')).hexdigest()
+
+
+def _record_delivery(
+    message: QueuedMessage, delivery: Dict[str, Any], uploaded: Dict[str, str], record: Dict[str, Any]
+) -> bool:
+    '''Tell the agent a frozen set was delivered, when Slack took every one of its files unchanged.
+
+    A set with any file missing, failed or changed is not reported: the agent then
+    treats the set as not delivered, and the participants can ask for it again.
+    The notes are not part of the set.
+    '''
+    whole = all(
+        f['filename'] in uploaded and _digest(uploaded[f['filename']]) == f['digest']
+        for f in delivery['files']
+    )
+    if not whole:
+        return False
+    receipt = {key: delivery[key] for key in ('sessionId', 'revisionId', 'setDigest')}
+    return agentcore.record_delivery(
+        record.get('sessionId') or message.session_id(), receipt,
+        {'eventId': message.eventId, 'ts': message.ts},
+    )
 
 
 def _main(message: QueuedMessage, record: Dict[str, Any]) -> Outcome:

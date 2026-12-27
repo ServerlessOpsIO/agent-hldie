@@ -227,8 +227,37 @@ def _log_request(record, started):
     logger.info(json.dumps(record))
 
 
+def _record_delivery(agent, receipt, log):
+    """Keep Slack's confirmation that every file of one frozen set was delivered. No model is called.
+
+    The confirmation is kept only for a revision the session holds, with the same
+    session and the same digest of the set. Nothing else in the state changes, and
+    the conversation gains no message. Returns the reply's kind.
+    """
+    receipt = receipt if isinstance(receipt, dict) else {}
+    fields = {key: receipt.get(key) for key in ("sessionId", "revisionId", "setDigest")}
+    session = rec.load(agent.state, loader.SKILLS)
+    revision = session.revision(fields["revisionId"]) if session is not None and session.hld else None
+    kept = bool(
+        revision and all(isinstance(value, str) and value for value in fields.values())
+        and session.hld["sessionId"] == fields["sessionId"]
+        and revision["setDigest"] == fields["setDigest"]
+    )
+    log["deliveryRevision"] = fields["revisionId"] if kept else None
+    if not kept:
+        return "delivery_refused"
+    event = receipt.get("eventRef") if isinstance(receipt.get("eventRef"), dict) else {}
+    event_ref = {key: str(event[key])[:64] for key in ("eventId", "ts") if event.get(key)}
+    rec.record_delivery(agent.state, fields["sessionId"], fields["revisionId"], fields["setDigest"],
+                        event_ref)
+    manager = getattr(agent, "_session_manager", None)
+    if manager is not None:
+        manager.sync_agent(agent)
+    return "delivery_recorded"
+
+
 def _answer(agent, payload, prompt, log, now):
-    """Run one message through the agent. Return (kind, text, documents)."""
+    """Run one message through the agent. Return (kind, text, documents, delivery)."""
     speaker = clean_name(payload.get("speakerName"))
     conversation_type = payload.get("conversationType")
     if conversation_type != CHANNEL_THREAD:
@@ -312,11 +341,11 @@ def _answer(agent, payload, prompt, log, now):
     log["inputTokens"], log["outputTokens"] = _token_usage(result)
 
     if prompts.is_quiet(text):
-        return "no_reply", "", []
+        return "no_reply", "", [], None
     text = prompts.without_marker(text)
     if not text:
         raise QuietWhenAReplyWasRequired()
-    return "answer", text, turn.documents
+    return "answer", text, turn.documents, turn.delivery if turn.documents else None
 
 
 @app.entrypoint
@@ -336,6 +365,21 @@ def invoke(payload, context):
         "promptChars": len(prompt),
     }
 
+    if "deliveryReceipt" in payload:
+        # Slack's worker confirming that a frozen set of files was delivered whole.
+        try:
+            agent = build_agent(session_id, actor_id)
+            kind = _record_delivery(agent, payload.get("deliveryReceipt"), record)
+        except Exception as error:  # The detail goes to the log by type alone.
+            record["kind"] = "error"
+            record["errorType"] = type(error).__name__
+            _log_request(record, started)
+            return JSONResponse({"kind": "error", "text": ERROR_TEXT, "requestId": request_id},
+                                status_code=500)
+        record["kind"] = kind
+        _log_request(record, started)
+        return {"kind": kind, "requestId": request_id}
+
     if not prompt:
         record["kind"] = "input_rejection"
         _log_request(record, started)
@@ -354,7 +398,7 @@ def invoke(payload, context):
     try:
         agent = build_agent(session_id, actor_id)
         now = datetime.datetime.now(datetime.timezone.utc)
-        kind, text, documents = _answer(agent, payload, prompt, record, now)
+        kind, text, documents, delivery = _answer(agent, payload, prompt, record, now)
     except Exception as error:  # Any failure becomes a generic reply; detail goes to the log.
         record["kind"] = "error"
         record["errorType"] = type(error).__name__
@@ -372,6 +416,8 @@ def invoke(payload, context):
     reply = {"kind": kind, "text": text, "requestId": request_id}
     if documents:
         reply["documents"] = documents
+    if delivery:
+        reply["delivery"] = delivery
     return reply
 
 

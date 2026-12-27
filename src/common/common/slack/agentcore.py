@@ -23,6 +23,8 @@ KIND_ANSWER = 'answer'
 KIND_INPUT_REJECTION = 'input_rejection'
 # The agent judged that the message needed nothing from it. Nothing is posted.
 KIND_NO_REPLY = 'no_reply'
+# The agent kept, or refused to keep, Slack's confirmation of a delivered set of files.
+KIND_DELIVERY_RECORDED = 'delivery_recorded'
 
 CHANNEL_THREAD = 'channel_thread'
 DIRECT_MESSAGE = 'direct_message'
@@ -42,6 +44,9 @@ class AgentReply:
     request_id: Optional[str]
     # Documents to deliver as files: each has a filename, a title and its Markdown.
     documents: List[Dict[str, str]] = field(default_factory=list)
+    # For a frozen set of files among the documents: which set it is, and the digest
+    # of each file, so the worker can confirm that Slack holds every one unchanged.
+    delivery: Optional[Dict[str, Any]] = None
 
 
 def client() -> Any:
@@ -70,6 +75,53 @@ def _documents(body: Dict[str, Any]) -> List[Dict[str, str]]:
         and all(isinstance(document.get(key), str) and document[key]
                 for key in ('filename', 'title', 'markdown'))
     ]
+
+
+def _delivery(body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    '''Return the frozen set a reply says it carries, or None when it carries none or it is malformed.'''
+    delivery = body.get('delivery')
+    if not isinstance(delivery, dict):
+        return None
+    if not all(isinstance(delivery.get(key), str) and delivery[key]
+               for key in ('sessionId', 'revisionId', 'setDigest')):
+        return None
+    files = delivery.get('files')
+    if not isinstance(files, list) or not files or not all(
+            isinstance(f, dict) and isinstance(f.get('filename'), str) and isinstance(f.get('digest'), str)
+            for f in files):
+        return None
+    return {
+        'sessionId': delivery['sessionId'], 'revisionId': delivery['revisionId'],
+        'setDigest': delivery['setDigest'],
+        'files': [{'filename': f['filename'], 'digest': f['digest']} for f in files],
+    }
+
+
+def _invoke(session_id: str, fields: Dict[str, Any]) -> Any:
+    payload = json.dumps({key: value for key, value in fields.items() if value is not None})
+    response = client().invoke_agent_runtime(
+        agentRuntimeArn=os.environ['AGENT_RUNTIME_ARN'],
+        runtimeSessionId=session_id,
+        payload=payload.encode('utf-8'),
+        contentType='application/json',
+        accept='application/json',
+    )
+    return response.get('statusCode'), json.loads(response['response'].read())
+
+
+def record_delivery(session_id: str, delivery: Dict[str, str], event_ref: Dict[str, str]) -> bool:
+    '''Tell the agent that Slack holds every file of one frozen set. Return whether it kept that.
+
+    Sent only after every upload of the set succeeded with its bytes unchanged.
+    The agent keeps the confirmation against that exact set, and nothing else
+    it holds changes. Never raises: a confirmation that is not kept leaves the
+    set undelivered as far as the agent knows, which is the safe side.
+    '''
+    try:
+        status, body = _invoke(session_id, {'deliveryReceipt': {**delivery, 'eventRef': event_ref}})
+    except Exception:
+        return False
+    return status in (None, 200) and isinstance(body, dict) and body.get('kind') == KIND_DELIVERY_RECORDED
 
 
 def ask(
@@ -107,17 +159,8 @@ def ask(
         'messageId': message_id,
         'threadEndsAt': thread_ends_at,
     }
-    payload = json.dumps({key: value for key, value in fields.items() if value is not None})
     try:
-        response = client().invoke_agent_runtime(
-            agentRuntimeArn=os.environ['AGENT_RUNTIME_ARN'],
-            runtimeSessionId=session_id,
-            payload=payload.encode('utf-8'),
-            contentType='application/json',
-            accept='application/json',
-        )
-        status = response.get('statusCode')
-        body = json.loads(response['response'].read())
+        status, body = _invoke(session_id, fields)
     except Exception as error:
         # The error is not chained: it may quote the prompt.
         raise AgentFailed(type(error).__name__) from None
@@ -131,4 +174,6 @@ def ask(
     if body['kind'] == KIND_ANSWER and not text:
         raise AgentFailed('empty answer')
     documents = _documents(body) if body['kind'] == KIND_ANSWER else []
-    return AgentReply(kind=body['kind'], text=text, request_id=request_id, documents=documents)
+    delivery = _delivery(body) if documents else None
+    return AgentReply(kind=body['kind'], text=text, request_id=request_id, documents=documents,
+                      delivery=delivery)
