@@ -390,3 +390,142 @@ def test_an_agent_with_no_skills_is_not_offered_a_session_to_start(state):
     turn = Turn(state, ANA, {}, today="2026-11-22")
     static = tools.make_tools(turn, extra={name: (lambda repository: "") for name in tools.READING_TOOLS})
     assert set(tools.current_tools(turn, static, None)) == set(tools.READING_TOOLS)
+
+
+# --- the hld skill's session in Slack (spec 002: contracts/slack-session.md) -------------
+
+import hld_example as hx  # noqa: E402
+from common.session import render  # noqa: E402
+
+
+def test_an_hld_session_starts_for_the_repository_the_participant_named(state):
+    hx.started(state)
+    session = hx.load(state)
+    assert session.hld["repository"]["fullName"] == hx.REPOSITORY
+    assert session.hld["repository"]["messageId"] == "m1"
+
+
+def test_with_no_repository_named_the_participant_is_asked_for_one(state):
+    turn = hx.turn_for(state, hx.ANA, "Let's write an HLD", "m1")
+    answer = turn.start_session(hx.SKILL, "URL shortener")
+    assert answer.startswith("Not done.") and "which repository" in answer
+    assert hx.load(state) is None
+
+
+def test_a_repository_the_participant_did_not_name_is_not_bound(state):
+    turn = hx.turn_for(state, hx.ANA, "Let's write an HLD for our shortener", "m1")
+    answer = turn.start_session(hx.SKILL, "URL shortener", "ExampleOrg/link-service")
+    assert answer.startswith("Not done.") and "named" in answer
+    assert hx.load(state) is None
+
+
+def test_a_bare_name_takes_the_organisation_and_without_one_the_owner_is_asked_for(state):
+    turn = hx.turn_for(state, hx.ANA, "An HLD for shortener please", "m1")
+    assert turn.start_session(hx.SKILL, "URL shortener", "shortener").startswith("Session started")
+    assert hx.load(state).hld["repository"]["fullName"] == hx.REPOSITORY
+
+    other = hx.turn_for(hx.example_state(), hx.ANA, "An HLD for shortener please", "m1")
+    other.org = None
+    answer = other.start_session(hx.SKILL, "URL shortener", "shortener")
+    assert answer.startswith("Not done.") and "owner/name" in answer
+
+
+def test_binding_reads_nothing_from_github(state, monkeypatch):
+    import urllib.request
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("no repository is read to bind it")
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    hx.started(state)
+
+
+def test_the_opening_names_the_stages_and_the_roles(state):
+    turn = hx.turn_for(state, hx.ANA, "An HLD for ExampleOrg/shortener", "m1")
+    answer = turn.start_session(hx.SKILL, "URL shortener", hx.REPOSITORY)
+    for stage in hx.SCHEMA.stages:
+        assert stage.title.lower() in answer
+    assert "the participants do the work" in answer
+
+
+def test_an_hld_session_offers_its_entry_tools_and_not_the_single_document_ones(state):
+    hx.started(state)
+    offered = set(tools.tools_for(hx.load(state)))
+    assert {"add_entry", "update_entry", "confirm_entry", "reopen_entry"} <= offered
+    assert "add_open_question" not in offered and "post_revised_hld" not in offered
+
+
+def test_a_recorded_entry_is_read_back_and_a_confirmed_one_names_the_confirmers(state):
+    hx.started(state)
+    turn = hx.next_message(state, hx.BEN, "We decided: a shortener service", "m2")
+    answer = turn.add_entry("intro", "decision", "Build a shortener service.")
+    assert "E1" in answer and "open" in answer.lower()
+    turn = hx.next_message(state, hx.ANA, "Yes, agreed", "m3")
+    answer = turn.confirm_entry("E1", [hx.ANA, hx.BEN])
+    assert "Confirmed by Ana Souza, Ben Okafor" in answer and "E1" in answer
+    evidence = hx.load(state).entry("E1")["confirmations"]
+    assert {(e["participant"], e["messageId"]) for e in evidence} == {(hx.ANA, "m3"), (hx.BEN, "m2")}
+
+
+def test_confirmation_cannot_rest_on_silence_or_on_the_agent(state):
+    hx.started(state)
+    turn = hx.next_message(state, hx.BEN, "maybe a queue?", "m2")
+    turn.add_entry("intro", "decision", "Use a queue.")
+    load_state = hx.load(state)
+    load_state.add_person("Cy Dlamini")
+    rec.save(state, load_state)
+    turn = hx.next_message(state, hx.BEN, "HLDie, you pick", "m3")
+    assert turn.confirm_entry("E1", ["Cy Dlamini"]).startswith("Not done.")
+    assert turn.confirm_entry("E1", [hx.AGENT]).startswith("Not done.")
+    assert hx.load(state).entry("E1")["status"] == "open"
+
+
+def test_a_draft_is_nine_files_without_the_notes_and_without_an_offer(state):
+    hx.started(state)
+    turn = hx.next_message(state, hx.BEN, "can we see a draft?", "m2")
+    answer = turn.write_document()
+    assert [d["filename"] for d in turn.documents] == list(hx.PROFILE.names)
+    assert "publish" not in answer.lower() and "pull request" not in answer.lower()
+    assert turn.delivery is None
+
+
+def test_an_objection_to_finishing_posts_nothing(state):
+    hx.started(state)
+    turn = hx.next_message(state, hx.BEN, "let's finish", "m2")
+    assert turn.request_change("finish").startswith("Pending")
+    turn = hx.next_message(state, hx.ANA, "wait, not yet", "m3")
+    assert turn.resolve_change(False).startswith("Dropped")
+    assert turn.documents == [] and turn.delivery is None
+    assert hx.load(state).in_progress
+
+
+def test_a_finish_confirmed_on_a_later_turn_posts_nine_files_and_the_notes_apart(state):
+    hx.started(state)
+    turn = hx.next_message(state, hx.BEN, "let's finish", "m2")
+    turn.request_change("finish")
+    assert turn.resolve_change(True).startswith("Not done.")  # not on the same message
+    turn = hx.next_message(state, hx.ANA, "fine by me", "m3")
+    turn.resolve_change(True)
+    names = [d["filename"] for d in turn.documents]
+    assert names[:9] == list(hx.PROFILE.names)
+    assert len(names) == 10 and names[9].startswith(render.NOTES_FILE_STEM)
+    session = hx.load(state)
+    revision = session.current_revision()
+    assert [d["markdown"] for d in turn.documents[:9]] == [f["markdown"] for f in revision["files"]]
+    assert turn.delivery == {
+        "sessionId": session.hld["sessionId"], "revisionId": "r1", "setDigest": revision["setDigest"],
+        "files": [{"filename": f["name"], "digest": f["digest"]} for f in revision["files"]],
+    }
+
+
+def test_sharing_again_gives_the_same_bytes(state):
+    hx.started(state)
+    turn = hx.next_message(state, hx.BEN, "finish", "m2")
+    turn.request_change("finish")
+    turn = hx.next_message(state, hx.ANA, "ok", "m3")
+    turn.resolve_change(True)
+    first = [(d["filename"], d["markdown"]) for d in turn.documents]
+    delivery = turn.delivery
+    later = hx.next_message(state, hx.BEN, "post the files again please", "m4")
+    later.write_document()
+    assert [(d["filename"], d["markdown"]) for d in later.documents] == first
+    assert later.delivery == delivery

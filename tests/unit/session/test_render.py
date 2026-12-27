@@ -190,3 +190,96 @@ def test_empty_notes_say_nothing_in_each_part(session):
 
 def test_a_noun_is_given_its_article():
     assert render.a("option") == "an option" and render.a("decision") == "a decision"
+
+
+# --- the HLD artifact set (spec 002: FR-003, FR-004) -------------------------------
+
+import re  # noqa: E402
+
+import hld_example as hx  # noqa: E402
+from common.session import schema as sch  # noqa: E402
+
+
+def files_of(record):
+    return dict(render.artifact_files(record, hx.AGENT))
+
+
+def test_the_artifact_set_is_the_nine_template_files_in_order():
+    record = hx.record_with_entries()
+    assert [name for name, _ in render.artifact_files(record, hx.AGENT)] == list(hx.PROFILE.names)
+
+
+def test_each_file_has_exactly_its_template_s_headings():
+    files = files_of(hx.record_with_entries())
+    for spec in hx.PROFILE.files:
+        markdown = files[spec.name]
+        found = re.findall(r"^(#{1,6}) (.*)$", markdown, re.M)
+        expected = [("#" * slot.level, slot.heading.replace(sch.PROJECT_PLACEHOLDER, "URL shortener"))
+                    for slot in spec.slots]
+        assert found == expected, spec.name
+        assert markdown.endswith("\n") and not markdown.endswith("\n\n")
+
+
+def test_no_guidance_comment_or_placeholder_is_left():
+    for name, markdown in files_of(hx.record_with_entries()).items():
+        assert "<!--" not in markdown and "-->" not in markdown, name
+        assert "<PROJECT" not in markdown and sch.PROJECT_PLACEHOLDER not in markdown, name
+        for spec in hx.PROFILE.files:
+            for slot in spec.slots:
+                if slot.guidance:
+                    assert slot.guidance not in markdown
+
+
+def test_the_index_is_titled_for_the_project_and_links_the_eight_other_files():
+    index = files_of(hx.record_with_entries())["00-index.md"]
+    assert index.startswith("# URL shortener HLD\n")
+    links = re.findall(r"\]\(([^)]+)\)", index.split("# Intro")[0])
+    assert links == list(hx.PROFILE.names[1:])
+
+
+def test_a_confirmed_decision_names_who_confirmed_it_and_an_open_one_says_it_is_open():
+    index = files_of(hx.record_with_entries())["00-index.md"]
+    intro = index.split("# Intro\n", 1)[1]
+    assert "Links are too long to share." in intro
+    assert re.search(r"Decision.*Build a shortener service\..*Confirmed by Ana Souza, Ben Okafor", intro)
+    assert re.search(r"Open finding.*Most links are shared in chat\..*not yet confirmed", intro)
+
+
+def test_sections_with_nothing_say_whether_they_were_skipped_or_not_yet_covered():
+    record = hx.record_with_entries()
+    record.complete_stage()                 # intro complete
+    record.request_change("skip_stage")     # two people: pending
+    record.next_turn()
+    record.resolve_change(True)             # scope skipped
+    files = files_of(record)
+    scope = files["01-scope-and-requirements.md"]
+    assert "_Skipped in the session._" in scope.split("## Goals and Success\n", 1)[1].split("##")[0]
+    architecture = files["02-architecture-overview.md"]
+    assert "_Not yet discussed._" in architecture.split("## Technology Choices\n", 1)[1].split("##")[0]
+
+
+def test_a_draft_says_it_is_a_draft_and_a_finished_set_says_it_is_finished():
+    draft = files_of(hx.record_with_entries())["00-index.md"]
+    assert "Draft" in draft.split("# Table Of Contents")[0]
+    finished = dict((f["name"], f["markdown"]) for f in hx.finished_record().current_revision()["files"])
+    assert "Finished" in finished["00-index.md"].split("# Table Of Contents")[0]
+
+
+def test_the_same_record_always_gives_the_same_bytes():
+    record = hx.record_with_entries()
+    assert render.artifact_files(record, hx.AGENT) == render.artifact_files(record, hx.AGENT)
+
+
+def test_participant_text_cannot_make_a_heading():
+    record = hx.record_with_entries()
+    record.add_entry("intro", "input", "# Not a heading\n## nor this", hx.BEN, "m2")
+    intro = files_of(record)["00-index.md"]
+    assert re.findall(r"^#+ .*$", intro, re.M) == ["# URL shortener HLD", "# Table Of Contents", "# Intro"]
+
+
+def test_the_notes_are_not_in_the_artifact_set():
+    record = hx.record_with_entries()
+    record.add_note("not_raised", "Nobody mentioned the cormorant cache.")
+    for markdown in files_of(record).values():
+        assert "cormorant" not in markdown
+    assert "cormorant" in render.facilitator_notes(record, hx.AGENT)

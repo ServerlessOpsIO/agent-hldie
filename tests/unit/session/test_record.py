@@ -372,3 +372,145 @@ def test_a_session_is_finished_only_when_it_ended_by_being_finished(session):
     other.next_turn()
     other.resolve_change(True)
     assert other.finished is True
+
+
+# --- the HLD envelope (spec 002) ---------------------------------------------------
+
+import hld_example as hx  # noqa: E402
+from common.session.record import Record, Refused  # noqa: E402
+
+
+def test_a_single_document_session_has_no_hld_envelope():
+    record = Record.start(example.SKILL, example.SCHEMA, "Shop", "Ana Souza", "2026-11-22")
+    assert record.hld is None and "hld" not in record.to_dict()
+    assert Record.from_dict(record.to_dict(), example.SCHEMA).to_dict() == record.to_dict()
+
+
+def test_an_hld_session_starts_unbound_with_its_template_version():
+    record = Record.start(hx.SKILL, hx.SCHEMA, "URL shortener", hx.ANA, hx.TODAY, message_id="m1")
+    hld = record.hld
+    assert hld["repository"] is None and hld["entries"] == [] and hld["currentRevision"] is None
+    assert hld["templateVersion"] == hx.PROFILE.version
+    assert hld["turns"] == [{"turn": 1, "speaker": hx.ANA, "messageId": "m1"}]
+    assert Record.from_dict(record.to_dict(), hx.SCHEMA).to_dict() == record.to_dict()
+
+
+def test_an_hld_record_without_its_envelope_is_not_used():
+    data = Record.start(hx.SKILL, hx.SCHEMA, "URL shortener", hx.ANA, hx.TODAY).to_dict()
+    data.pop("hld")
+    with pytest.raises(ValueError):
+        Record.from_dict(data, hx.SCHEMA)
+
+
+def test_the_turns_kept_are_bounded():
+    record = Record.start(hx.SKILL, hx.SCHEMA, "URL shortener", hx.ANA, hx.TODAY)
+    for number in range(rec.MAX_TURNS_KEPT + 20):
+        record.next_turn()
+        record.note_turn(hx.BEN, f"m{number}")
+    assert len(record.hld["turns"]) == rec.MAX_TURNS_KEPT
+
+
+def test_a_repository_is_bound_once_and_cannot_be_retargeted():
+    record = Record.start(hx.SKILL, hx.SCHEMA, "URL shortener", hx.ANA, hx.TODAY, message_id="m1")
+    record.bind_repository(hx.REPOSITORY, hx.ANA, "m1")
+    bound = record.hld["repository"]
+    assert bound["fullName"] == hx.REPOSITORY and bound["boundBy"] == hx.ANA and bound["boundOnTurn"] == 1
+    record.bind_repository(hx.REPOSITORY.lower(), hx.ANA, "m1")  # the same one again changes nothing
+    with pytest.raises(Refused, match="new session"):
+        record.bind_repository("ExampleOrg/other", hx.ANA, "m1")
+
+
+def test_an_entry_is_for_a_known_section_and_keeps_who_gave_it():
+    record = hx.record_with_entries()
+    entry = record.hld["entries"][0]
+    assert entry["section"] == "intro" and entry["kind"] == "input" and entry["status"] == "recorded"
+    assert entry["source"] == {"participant": hx.BEN, "turn": 2, "messageId": "m2"}
+    with pytest.raises(Refused, match="section"):
+        record.add_entry("nowhere", "input", "x", hx.ANA)
+    with pytest.raises(Refused, match="section"):
+        record.add_entry("contents", "input", "x", hx.ANA)  # laid out by the program, not given
+    with pytest.raises(Refused, match="kind"):
+        record.add_entry("intro", "opinion", "x", hx.ANA)
+
+
+def test_a_finding_or_decision_is_open_until_participants_confirm_it():
+    record = hx.record_with_entries()
+    finding = record.entry("E3")
+    assert finding["status"] == "open" and finding["confirmations"] == []
+    decision = record.entry("E2")
+    assert decision["status"] == "confirmed"
+    assert decision["confirmations"] == [
+        {"participant": hx.ANA, "turn": 3, "messageId": "m3"},
+        {"participant": hx.BEN, "turn": 2, "messageId": "m2"},
+    ]
+
+
+def test_confirmation_needs_people_who_spoke_since_the_entry_was_made():
+    record = hx.record_with_entries()
+    record.add_person("Cy Dlamini")  # present, and silent since E3 was recorded
+    with pytest.raises(Refused, match="Cy Dlamini"):
+        record.confirm_entry("E3", ["Cy Dlamini"], hx.AGENT)
+    with pytest.raises(Refused, match="not in this session"):
+        record.confirm_entry("E3", ["Someone Else"], hx.AGENT)
+    with pytest.raises(Refused, match="agent"):
+        record.confirm_entry("E3", [hx.AGENT], hx.AGENT)
+    with pytest.raises(Refused, match="Name"):
+        record.confirm_entry("E3", [], hx.AGENT)
+    with pytest.raises(Refused, match="finding or a decision"):
+        record.confirm_entry("E1", [hx.BEN], hx.AGENT)
+    assert record.entry("E3")["status"] == "open"
+
+
+def test_a_changed_conclusion_loses_its_confirmation():
+    record = hx.record_with_entries()
+    record.update_entry("E2", text="Build a shortener as a library.")
+    decision = record.entry("E2")
+    assert decision["status"] == "open" and decision["confirmations"] == []
+    record.confirm_entry("E2", [hx.ANA], hx.AGENT)
+    record.reopen_entry("E2")
+    assert record.entry("E2")["status"] == "open"
+
+
+def test_an_entry_can_be_removed():
+    record = hx.record_with_entries()
+    record.remove("E1")
+    assert [e["id"] for e in record.hld["entries"]] == ["E2", "E3"]
+
+
+def test_a_finished_revision_is_frozen_with_its_digests():
+    record = hx.finished_record()
+    revision = record.current_revision()
+    assert revision["id"] == "r1" and revision["status"] == "finished"
+    assert [f["name"] for f in revision["files"]] == list(hx.PROFILE.names)
+    for file in revision["files"]:
+        assert file["digest"] == rec.digest(file["markdown"])
+    assert revision["setDigest"] == rec.set_digest([(f["name"], f["markdown"]) for f in revision["files"]])
+    assert revision["sessionId"] == record.hld["sessionId"]
+    assert revision["templateVersion"] == hx.PROFILE.version
+    assert revision["producedOnTurn"] == record["turn"]
+
+
+def test_the_revisions_kept_are_bounded_and_the_newest_is_current():
+    from common.session import render
+
+    record = hx.finished_record()
+    for number in range(rec.MAX_REVISIONS_KEPT + 2):
+        record.next_turn()
+        record.update_entry("E1", text=f"Links are long, take {number}.")
+        record.freeze_revision(render.artifact_files(record, hx.AGENT), f"Changed E1, take {number}.")
+    assert len(record.hld["revisions"]) == rec.MAX_REVISIONS_KEPT
+    assert record.current_revision()["number"] == rec.MAX_REVISIONS_KEPT + 3
+    assert record.current_revision()["changeSummary"].startswith("Changed E1")
+
+
+def test_a_delivery_is_kept_for_its_exact_revision_and_survives_a_repeated_message(state):
+    record = hx.finished_record()
+    revision = record.current_revision()
+    rec.save(state, record)
+    rec.begin_message(state, "m9")
+    rec.record_delivery(state, record.hld["sessionId"], "r1", revision["setDigest"], "Ev1")
+    rec.begin_message(state, "m9")  # the same message, handled again: the session is put back
+    assert rec.delivered(state, record.hld["sessionId"], "r1", revision["setDigest"])
+    assert not rec.delivered(state, record.hld["sessionId"], "r2", revision["setDigest"])
+    assert not rec.delivered(state, record.hld["sessionId"], "r1", "0" * 64)
+    assert not rec.delivered(state, "another-session", "r1", revision["setDigest"])
