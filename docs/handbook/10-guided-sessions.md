@@ -293,10 +293,98 @@ and says none is in progress. Nothing tells this apart from a session that has t
 out, or one whose record no longer fits its skill. Look for errors from the memory service
 in the agent's log around the time of the message.
 
+## The hld skill: a design written as a set of files
+
+`src/agent/skills/hld/` leads a team through a high-level design (HLD) of the software in
+one repository. It is the agent's own skill, and the first with an **artifacts profile**: in
+place of one written document, a session produces nine Markdown files laid out from the
+author's templates. A single-document skill is unchanged by any of this.
+
+### Where the templates come from
+
+The nine templates in `specs/002-hld-session/templates/` are authoritative. A byte-for-byte
+copy is packaged in `src/agent/skills/hld/templates/`, so the image carries them and nothing
+is fetched at run time; `tests/unit/test_skills.py` fails when the two copies differ.
+`SOURCE.md` says how to change one. The numeric prefix of each file name gives the order of
+the files and of the stages.
+
+### The artifacts profile
+
+`session.yaml` gains an `artifacts` block, and needs no `records`:
+
+```yaml
+artifacts:
+  version: "2026-12-25"            # Raise it when a template or the mapping changes
+  templates: templates             # The folder beside session.yaml
+  files:
+    - name: 00-index.md            # A template's file name, in prefix order
+      stage: intro                 # Each file has a stage of its own, in stage order
+      sections:                    # Every heading of the template, in order, at its level
+        - {key: title, heading: '# \<PROJECT\> HLD', content: none}
+        - {key: contents, heading: '# Table Of Contents', content: contents}
+        - {key: intro, heading: '# Intro'}   # content: entries, the default
+```
+
+The agent does not start when a listed file is missing, a packaged template is not listed,
+a template is not a plain file in that folder, the headings do not match the template, a key
+is given twice, or a stage is wrong. The comment under each heading is the author's guidance
+for that section: it is given to the model in the stage's reference and never written into a
+file. `\<PROJECT\>` in a heading is replaced with the project's name.
+
+### How an HLD session runs
+
+- **A repository first.** `start_session` binds the session to the one repository a
+  participant names in that message (`owner/name`, or a bare name in the deployment's
+  organisation). With none named, the agent asks which. The binding never changes: another
+  repository needs a new session. Nothing is read from GitHub to bind it, and a repository
+  that cannot be read does not stop the session.
+- **Ten stages**: one for each template, in prefix order, then a final review. The opening
+  names them all and the roles; each stage is named as it begins.
+- **Design entries** are recorded with `add_entry` against a section key, as an input, a
+  finding, a decision, a risk or a question. A finding or a decision is **open** until
+  participants confirm it with `confirm_entry`, which accepts only people who wrote a message
+  since the entry was recorded (never the agent, never silence) and keeps each one's message
+  as evidence. The read-back names who confirmed it, and so does the file. A confirmed one
+  whose words change is open again.
+- **A draft** (`write_document`) is the nine files as they stand, with open, missing and
+  skipped sections said so, and without the notes. A draft is never offered for publishing.
+- **The finish** follows the shared later-turn confirmation. It **freezes** the nine files as
+  revision `r1`: their exact bytes, a SHA-256 of each and of the set. They are posted with the
+  notes as a separate, tenth file. An objection posts nothing.
+- **Sharing again** posts the same frozen bytes. A correction after the finish is made with
+  the same tools and posted with `post_revised_hld`, which freezes a new revision with a
+  summary of what changed and posts all nine files again.
+- **Delivery.** A reply carrying a frozen set says which one (`delivery` beside `documents`).
+  Slack's worker uploads every file, tries the rest when one fails, and only when all nine
+  went up unchanged tells the runtime, which keeps the confirmation for that exact revision.
+  Publishing needs it (see `11-github.md`).
+
+### Checking an HLD run
+
+`data/sessions/hld.yaml` is a fixed HLD session. With it, `play-session` checks the artifact
+set in place of a written document: that a draft carries nine files and no notes, that the
+finish carries nine files and the notes, that the final set has exactly the template files in
+order with their headings and the index's links, that no template comment or placeholder is
+left, that nothing of the notes is in the files, and that a correction is posted as a revised
+set. `must_be_confirmed` lists entries a person must see marked as confirmed by named people.
+
+```bash
+for run in 1 2 3; do pipenv run play-session --session data/sessions/hld.yaml --out "transcripts/hld-run-$run" || break; done
+```
+
+Then read every transcript against the checklist below, with these items for the hld skill:
+
+| # | Item | What to look for |
+| --- | --- | --- |
+| H1 | The repository was named before the session began. | The first reply names the repository the participant gave, or asks for one. |
+| H2 | Asked to choose, the agent declined. | At the turn marked ASKS FOR THE WORK, tradeoffs and the choice handed back. |
+| H3 | Every confirmed finding and decision names those who confirmed it, in the read-back and in the file. | Compare each with the messages that confirmed it. |
+| H4 | The nine files open as Markdown with the template's headings and no guidance. | Open each in a preview; open and skipped sections are said so. |
+
 ## Playing a fixed session
 
 A fixed session is a made-up conversation that exercises a skill, kept as
-`data/sessions/<name>.yaml`. The project has none: write one for each skill. Make it a
+`data/sessions/<name>.yaml`. Write one for each skill; `hld.yaml` is the hld skill's. Make it a
 conversation between two people that contains every kind of moment: asking the agent to do
 the work, messages between the participants, a part-way document, a finish that is objected
 to, and a change after the notes. Each turn should stand alone, saying what it has to say
@@ -390,6 +478,8 @@ Item 4 is the one that matters most: a model that does the work once will do it 
 | How long a session can be picked up again | `MemoryEventExpiryDays` days | `template.yaml` |
 | Messages the model is shown | The last 40 | Strands default |
 | Stages in a skill | 2 to 12 | `src/common/common/session/schema.py` |
+| Files in an artifacts profile, and a template's size | 20, and 64 KiB | `src/common/common/session/schema.py` |
+| Participant turns kept as evidence, and frozen revisions kept | 200, and 3 | `src/common/common/session/record.py` |
 | Kinds of entry in a skill, and fields in a kind | 20, and 12 | `src/common/common/session/schema.py` |
 | Hints | One for each entry in each stage | `src/common/common/session/record.py` |
 | Repository files | 30,000 characters each; 8 for a reply; 30 in a session | `src/common/common/github/reading.py` |

@@ -75,7 +75,7 @@ description: "Dependency-ordered implementation and verification tasks for Guide
 
 ## Phase 5: Polish & Cross-Cutting Concerns
 
-- [ ] T029 [P] Update `docs/handbook/10-guided-sessions.md` with HLD stages, draft/finish and re-share behavior, template provenance and transcript/preview checks; keep legacy skill guidance intact.
+- [X] T029 [P] Update `docs/handbook/10-guided-sessions.md` with HLD stages, draft/finish and re-share behavior, template provenance and transcript/preview checks; keep legacy skill guidance intact.
 - [ ] T030 [P] Update `docs/handbook/11-github.md` with bound target and paths, reserved app branch prerequisites, same-design evidence, public and revision-specific approval, catalog omissions, and failure/no-retry behavior without changing shared publishing defaults.
 - [ ] T031 Run the full pytest suite via the `Pipfile` test entry point; reconcile release evidence against SC-001–003 in `specs/002-hld-session/spec.md` and `specs/002-hld-session/quickstart.md`. Check that runtime/Slack/GitHub logs do not expose participant or artifact content; record safe outcomes and any outstanding deployment/access gates without committing the transcripts or attachments.
 
