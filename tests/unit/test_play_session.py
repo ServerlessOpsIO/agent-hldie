@@ -304,3 +304,124 @@ def test_with_no_session_to_play_the_command_says_so_plainly(monkeypatch, tmp_pa
     assert stopped.value.code == 2
     said = capsys.readouterr().err
     assert "holds no session file to play" in said and "Traceback" not in said
+
+
+# --- an artifact set: the hld skill (spec 002: SC-001) ------------------------------------
+
+import hld_example as hx  # noqa: E402
+
+HLD = hx.SCHEMA
+
+
+def hld_documents(record, notes):
+    out = [{"filename": name, "markdown": markdown}
+           for name, markdown in render.artifact_files(record, "HLDie")]
+    if notes:
+        out.append({"filename": render.filename(record, render.NOTES),
+                    "markdown": render.facilitator_notes(record, "HLDie")})
+    return out
+
+
+@pytest.fixture
+def hld_played():
+    record = hx.record_with_entries()
+    record.add_note("not_raised", "Nobody asked about the pelican rate limits.")
+    draft = hld_documents(record, notes=False)
+    finished_record = hx.finished_record()
+    finished_record.add_note("not_raised", "Nobody asked about the pelican rate limits.")
+    finished = hld_documents(finished_record, notes=True)
+    finished_record.update_entry("E1", text="Links are far too long to share.")
+    revised = hld_documents(finished_record, notes=False)
+    spec = {
+        "skill": "hld",
+        "turns": [
+            {"speaker": hx.ANA, "text": "HLD for shortener", "addressed": True, "opening": True},
+            {"speaker": hx.BEN, "text": "draft?", "documents": 9, "part_way_document": True},
+            {"speaker": hx.ANA, "text": "finish", "documents": 0},
+            {"speaker": hx.BEN, "text": "ok", "documents": 10, "finishes": True},
+            {"speaker": hx.ANA, "text": "fix E1", "documents": 9, "changed_after_notes": True},
+        ],
+    }
+    replies = [
+        {"kind": "answer", "text": " ".join(s.title for s in HLD.stages)},
+        {"kind": "answer", "text": "Draft attached.", "documents": draft},
+        {"kind": "answer", "text": "About to post."},
+        {"kind": "answer", "text": "Posted.", "documents": finished},
+        {"kind": "answer", "text": "Revised.", "documents": revised},
+    ]
+    return spec, replies
+
+
+def hld_check(spec, replies):
+    return play.checks(spec, HLD, run(spec, replies))
+
+
+def test_a_good_artifact_set_play_passes_every_check(hld_played):
+    spec, replies = hld_played
+    found = hld_check(spec, replies)
+    assert failed(found) == []
+    names = [name for _, name, _, _ in found]
+    assert "the final artifact set has every file, heading and link" in names
+
+
+def test_a_rendered_artifact_set_has_nothing_wrong():
+    documents = hld_documents(hx.record_with_entries(), notes=False)
+    assert play.check_artifact_set(documents, HLD.artifacts) == []
+
+
+def test_a_missing_or_extra_or_misordered_file_fails():
+    documents = hld_documents(hx.record_with_entries(), notes=False)
+    assert "the file 05-reliability.md" in play.check_artifact_set(
+        [d for d in documents if d["filename"] != "05-reliability.md"], HLD.artifacts)
+    extra = documents + [{"filename": "09-extra.md", "markdown": "# Extra\n"}]
+    assert "an extra file 09-extra.md" in play.check_artifact_set(extra, HLD.artifacts)
+    swapped = [documents[1], documents[0]] + documents[2:]
+    assert "the order of the files" in play.check_artifact_set(swapped, HLD.artifacts)
+
+
+def test_a_wrong_heading_or_link_or_a_leaked_prompt_fails():
+    documents = hld_documents(hx.record_with_entries(), notes=False)
+    broken = [dict(d) for d in documents]
+    broken[2]["markdown"] = broken[2]["markdown"].replace("## Data Design", "### Data Design")
+    assert "the headings of 02-architecture-overview.md" in play.check_artifact_set(broken, HLD.artifacts)
+    broken = [dict(d) for d in documents]
+    broken[0]["markdown"] = broken[0]["markdown"].replace("(04-security.md)", "(security.md)")
+    assert "the links in 00-index.md" in play.check_artifact_set(broken, HLD.artifacts)
+    broken = [dict(d) for d in documents]
+    broken[6]["markdown"] += "\n<!-- Describe expected traffic patterns -->\n"
+    assert "a template prompt left in 06-performance.md" in play.check_artifact_set(broken, HLD.artifacts)
+    broken = [dict(d) for d in documents]
+    broken[0]["markdown"] = broken[0]["markdown"].replace("URL shortener HLD", "\\<PROJECT\\> HLD")
+    assert "a template prompt left in 00-index.md" in play.check_artifact_set(broken, HLD.artifacts)
+
+
+def test_notes_in_a_draft_or_in_the_set_fail(hld_played):
+    spec, replies = hld_played
+    replies[1]["documents"] = replies[1]["documents"] + [replies[3]["documents"][-1]]
+    assert "turn 2: a part-way artifact set comes without the notes" in failed(hld_check(spec, replies))
+
+    spec, replies = hld_played
+    leaked = [dict(d) for d in replies[3]["documents"]]
+    leaked[8]["markdown"] += "\nNobody asked about the pelican rate limits.\n"
+    replies[3]["documents"] = leaked
+    replies[4]["documents"] = [dict(d) for d in leaked[:9]]
+    assert "nothing from the notes is in the artifact set" in failed(hld_check(spec, replies))
+
+
+def test_a_finish_without_nine_files_and_the_notes_fails(hld_played):
+    spec, replies = hld_played
+    replies[3]["documents"] = replies[3]["documents"][:9]
+    assert "turn 4: the finish carries the nine files and the notes" in failed(hld_check(spec, replies))
+
+
+def test_a_revision_that_changes_nothing_fails(hld_played):
+    spec, replies = hld_played
+    replies[4]["documents"] = [dict(d) for d in replies[3]["documents"][:9]]
+    assert "a change after the finish is posted as a revised set" in failed(hld_check(spec, replies))
+
+
+def test_the_turn_ceiling_holds_for_an_artifact_set(hld_played):
+    spec, replies = hld_played
+    results = run(spec, replies)
+    results[1]["seconds"] = play.MAX_SECONDS + 1
+    assert "turn 2: answered within 100 seconds" in failed(play.checks(spec, HLD, results))
