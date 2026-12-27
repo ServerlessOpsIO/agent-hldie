@@ -219,12 +219,21 @@ def test_nothing_to_publish_when_the_default_branch_already_holds_the_set(app, h
     assert hub.writes() == [] and hub.open_pulls(REPO) == []
 
 
-def test_a_default_branch_that_moved_on_since_the_plan_is_drift_and_nothing_is_exposed(app, hub, record):
+def test_a_default_branch_that_moved_on_since_the_plan_is_drift_and_nothing_is_written(app, hub, record):
     found = plan(app, record)
     hub.push(REPO, "main", {"src/app.py": "print(2)\n"})
+    with pytest.raises(Failed) as stopped:
+        carry_out(app, record, found)
+    assert stopped.value.reason == "changed" and hub.writes() == []
+
+
+def test_drift_between_staging_and_exposure_exposes_nothing(app, hub, record):
+    found = plan(app, record)
+    hub.before("POST /repos/ExampleOrg/shortener/git/commits",
+               lambda: hub.push(REPO, "main", {"src/app.py": "print(3)\n"}))
     with pytest.raises(gh.Incomplete) as stopped:
         carry_out(app, record, found)
-    assert stopped.value.branch == "unchanged" and stopped.value.pull == "none"
+    assert (stopped.value.branch, stopped.value.pull) == ("unchanged", "none")
     assert gh.BRANCH not in hub.repos[REPO].branches and hub.open_pulls(REPO) == []
 
 
@@ -279,8 +288,8 @@ def test_a_write_that_times_out_is_reconciled_and_not_repeated(app, hub, record)
 
 def test_a_reconciliation_that_cannot_read_says_it_does_not_know(app, hub, record):
     hub.fail(502, on="POST /repos/ExampleOrg/shortener/git/refs", accepted=True)
-    hub.fail(503, on="GET /repos/ExampleOrg/shortener/git/ref/heads/docs%2Fhld", after=1)
-    hub.fail(503, on="GET /repos/ExampleOrg/shortener/git/ref/heads/docs%2Fhld", after=1)
+    hub.before("POST /repos/ExampleOrg/shortener/git/refs",
+               lambda: hub.fail(503, on="GET /repos/ExampleOrg/shortener/git/ref/heads/docs/hld"))
     with pytest.raises(gh.Incomplete) as stopped:
         carry_out(app, record, plan(app, record))
     assert stopped.value.branch == "unknown"

@@ -529,3 +529,57 @@ def test_sharing_again_gives_the_same_bytes(state):
     later.write_document()
     assert [(d["filename"], d["markdown"]) for d in later.documents] == first
     assert later.delivery == delivery
+
+
+# --- a correction after the finish (spec 002: FR-008) -----------------------------------
+
+
+def finished_hld(state):
+    hx.started(state)
+    t = hx.next_message(state, hx.BEN, "we decided on a service", "m2")
+    t.add_entry("intro", "decision", "Build a shortener service.")
+    t = hx.next_message(state, hx.ANA, "agreed", "m3")
+    t.confirm_entry("E1", [hx.ANA, hx.BEN])
+    t.request_change("finish")
+    t = hx.next_message(state, hx.BEN, "ok", "m4")
+    t.resolve_change(True)
+    return t
+
+
+def test_a_correction_after_the_finish_is_posted_as_a_new_revision_with_a_summary(state):
+    finished_hld(state)
+    session = hx.load(state)
+    session.hld["pendingPublication"] = {"revisionId": "r1"}
+    rec.save(state, session)
+    t = hx.next_message(state, hx.ANA, "change E1: a library, not a service", "m5")
+    answer = t.update_entry("E1", text="Build a shortener library.")
+    assert "post_revised_hld" in answer
+    session = hx.load(state)
+    assert session.hld["pendingPublication"] is None and session.hld["pendingCorrection"]
+    assert session.entry("E1")["status"] == "open"  # the changed conclusion needs confirming again
+
+    assert t.write_document().startswith("Not done.")  # the old files are not posted as if current
+    answer = t.post_revised_hld("E1 is now a library.")
+    assert "r2" in answer and "E1 is now a library." in answer
+    assert [d["filename"] for d in t.documents] == list(hx.PROFILE.names)
+    revision = hx.load(state).current_revision()
+    assert revision["id"] == "r2" and revision["changeSummary"] == "E1 is now a library."
+    assert revision["producedOnTurn"] == hx.load(state)["turn"]
+    assert "library" in t.documents[0]["markdown"] and "Open decision" in t.documents[0]["markdown"]
+    assert t.delivery["revisionId"] == "r2"
+
+
+def test_a_correction_that_changes_no_byte_posts_nothing_new(state):
+    finished_hld(state)
+    t = hx.next_message(state, hx.ANA, "move E1 and back", "m5")
+    t.update_entry("E1", section="goals")
+    t.update_entry("E1", section="intro")
+    answer = t.post_revised_hld("Nothing really.")
+    assert "nothing new was posted" in answer and t.documents == []
+    assert hx.load(state).current_revision()["id"] == "r1"
+
+
+def test_with_nothing_changed_there_is_nothing_to_revise(state):
+    finished_hld(state)
+    t = hx.next_message(state, hx.ANA, "repost", "m5")
+    assert t.post_revised_hld("x").startswith("Not done.")

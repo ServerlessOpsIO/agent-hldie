@@ -160,3 +160,182 @@ def description(record, path, agent_name):
         "you would any change: it becomes this repository's record when it is merged.",
         "",
     ])
+
+
+# --- an HLD: nine files under docs/hld/, from a frozen revision ------------------
+#
+# A skill with an artifacts profile publishes its frozen revision, not a document
+# laid out again: the bytes participants saw in Slack, to the repository bound to the
+# session, at fixed paths. The steps are in common.github.hld; this is what is the
+# agent's own: the paths, what may be overwritten, the catalog entry, the plan that an
+# approval is bound to, and the words of the commit and the pull request.
+
+import hashlib  # noqa: E402
+import json  # noqa: E402
+from dataclasses import dataclass, field  # noqa: E402
+
+import hld_catalog  # noqa: E402
+from common.github import hld as gh  # noqa: E402
+
+HLD_FOLDER = "docs/hld"
+CATALOG_PATH = f"{HLD_FOLDER}/catalog-info.yaml"
+ROOT_CATALOG = "catalog-info.yaml"
+
+
+def hld_paths(profile):
+    """Return the paths of an artifact set's files, in order."""
+    return [f"{HLD_FOLDER}/{name}" for name in profile.names]
+
+
+@dataclass
+class HldPlan:
+    """What an approval to publish an HLD is for. Built by reading only."""
+
+    repository: str
+    survey: object
+    files: dict                       # path -> the frozen revision's exact text
+    revision_id: str
+    set_digest: str
+    blocked: list = field(default_factory=list)   # every Markdown path that may not be written
+    overwrites: dict = field(default_factory=dict)  # path -> blob ID of a file to be replaced
+    covered: dict = field(default_factory=dict)    # path -> what established it is this design's
+    catalog_path: object = None
+    catalog_text: object = None
+    catalog_omitted: str = ""         # why the catalog entry is left out, or ""
+    fingerprint: str = ""
+
+    @property
+    def changes(self):
+        """Every path written and its text: the nine files and, when included, the catalog entry."""
+        out = dict(self.files)
+        if self.catalog_text is not None:
+            out[self.catalog_path] = self.catalog_text
+        return out
+
+
+def _trusted(record, path, sha):
+    """Say whether this session itself published exactly this blob at this path."""
+    hld = record.hld or {}
+    return any(r.get("outcome") in (gh.OPENED, gh.UPDATED, gh.CURRENT) and (r.get("blobs") or {}).get(path) == sha
+               for r in hld.get("receipts") or [])
+
+
+def _covering(evidence, repository, path, sha):
+    for statement in evidence:
+        if (statement.get("repository", "").lower() == repository.lower()
+                and (statement.get("paths") or {}).get(path) == sha):
+            return statement
+    return None
+
+
+def _catalog(plan, found):
+    if found.root_catalog_kind == gh.OTHER:
+        return None, "not_a_file"
+    if found.root_catalog_kind == "too_large":
+        return None, "too_large"
+    entry, reason = hld_catalog.derive(found.root_catalog, plan.repository)
+    if entry is None:
+        return None, reason
+    at = found.base[CATALOG_PATH]
+    if at.kind == gh.ABSENT or (at.kind == gh.FILE and at.sha == gh.blob_sha(entry)):
+        return entry, ""
+    if at.kind == gh.FILE and hld_catalog.related(found.destination_catalog, entry):
+        return entry, ""
+    return None, "unrelated_destination"
+
+
+def hld_plan(repo, record, revision, evidence=()):
+    """Read the repository and return the plan for publishing a frozen revision. Writes nothing.
+
+    evidence is the participants' same-design statements kept in the session. A file
+    a write would replace is allowed only when its exact blob is covered by one, or
+    this session published that very blob. Anything that is not a plain file where a
+    Markdown file goes blocks it. One blocked path blocks the whole set.
+    """
+    files = {f"{HLD_FOLDER}/{f['name']}": f["markdown"] for f in revision["files"]}
+    found = gh.survey(repo, list(files) + [CATALOG_PATH], ROOT_CATALOG, CATALOG_PATH)
+    plan = HldPlan(repository=found.full_name, survey=found, files=files,
+                   revision_id=revision["id"], set_digest=revision["setDigest"])
+    for path, text in files.items():
+        at, there = found.base[path], found.head.get(path)
+        if at.kind == gh.OTHER or (there is not None and there.kind == gh.OTHER):
+            plan.blocked.append(path)
+            continue
+        if at.kind == gh.FILE and at.sha != gh.blob_sha(text):
+            plan.overwrites[path] = at.sha
+            statement = _covering(evidence, found.full_name, path, at.sha)
+            if statement is not None:
+                plan.covered[path] = f"statement:{statement.get('turn')}"
+            elif _trusted(record, path, at.sha):
+                plan.covered[path] = "receipt"
+            else:
+                plan.blocked.append(path)
+    plan.catalog_text, reason = _catalog(plan, found)
+    if plan.catalog_text is not None:
+        plan.catalog_path = CATALOG_PATH
+    else:
+        plan.catalog_omitted = hld_catalog.explain(reason)
+    plan.fingerprint = hashlib.sha256(json.dumps({
+        "facts": found.facts(), "revision": plan.revision_id, "set": plan.set_digest,
+        "blocked": plan.blocked, "covered": plan.covered,
+        "catalog": gh.blob_sha(plan.catalog_text) if plan.catalog_text is not None else plan.catalog_omitted,
+    }, sort_keys=True).encode("utf-8")).hexdigest()
+    return plan
+
+
+def same_design_evidence(plan, participant, turn, message_id, statement):
+    """Return a participant's statement that the files a plan would replace belong to this design.
+
+    It covers exactly those files, as they are now: a file changed afterwards is not covered.
+    """
+    paths = {path: plan.survey.base[path].sha for path in plan.files
+             if plan.survey.base[path].kind == gh.FILE and path in plan.overwrites}
+    return {"participant": participant, "turn": turn, "messageId": message_id or None,
+            "statement": " ".join(str(statement or "").split())[:300],
+            "repository": plan.repository, "paths": paths}
+
+
+def hld_title(record):
+    return f"HLD: {_subject(record)}"
+
+
+def hld_commit_message(record, revision):
+    return f"Add HLD: {_subject(record)} ({revision['id']})"
+
+
+def hld_description(record, revision, plan, agent_name):
+    """Return the pull request's description, laid out from the record and the plan."""
+    names = "\n".join(f"- `{path}`" for path in plan.files)
+    catalog = (f"The catalog entry `{plan.catalog_path}` is derived from the repository's root "
+               "`catalog-info.yaml`." if plan.catalog_text is not None
+               else f"No catalog entry is included: {plan.catalog_omitted}.")
+    return "\n".join([
+        f"The high-level design of **{render._text(_subject(record))}**, from a session on "
+        f"{record['startedOn']}, revision {revision['id']}.",
+        "",
+        names,
+        "",
+        catalog,
+        "",
+        "---",
+        "",
+        f"Opened by {agent_name}, an AI agent. What the HLD records was said or decided by the",
+        "participants, and each finding and decision names who confirmed it. Please review it as",
+        "you would any change: it becomes this repository's record when it is merged.",
+        "",
+    ])
+
+
+def hld_carry_out(repo, plan, record, revision, agent_name):
+    """Publish a planned revision. Only after a person has agreed. Return a common.github.hld.Result.
+
+    Raises Failed when nothing was written, and gh.Incomplete when a write was made
+    and the publication did not complete.
+    """
+    if plan.blocked:
+        raise Failed("conflict")
+    if plan.revision_id != revision["id"] or plan.set_digest != revision["setDigest"]:
+        raise Failed("changed")
+    return gh.publish(repo, plan.survey, plan.changes, hld_title(record),
+                      hld_description(record, revision, plan, agent_name),
+                      hld_commit_message(record, revision))

@@ -26,6 +26,7 @@ Nothing here logs. A failure is a key (app.Failed), never GitHub's words.
 import base64
 import hashlib
 import urllib.parse
+from collections import namedtuple
 from dataclasses import dataclass, field
 
 from common.github.app import Failed
@@ -39,6 +40,10 @@ MAX_COMMITS_LOOKED_AT = 250
 OPENED, UPDATED, CURRENT, NO_CHANGE = "opened", "updated", "already_current", "no_change"
 ABSENT, FILE, OTHER = "absent", "file", "other"
 
+# How a publication ended: one of the outcomes above, the pull request's number and
+# address (None for NO_CHANGE), and the commit the app's branch points at.
+Result = namedtuple("Result", "outcome number url commit")
+
 
 def blob_sha(text):
     """Return the blob ID Git gives a file with exactly this text, as UTF-8."""
@@ -47,7 +52,7 @@ def blob_sha(text):
 
 
 def _quote(text):
-    return urllib.parse.quote(text, safe="")
+    return urllib.parse.quote(text, safe="/")
 
 
 @dataclass(frozen=True)
@@ -142,7 +147,7 @@ def _paths_at(repo, root_tree, paths):
     """Return {path: At} for every path, walking the tree one folder at a time."""
     found, folders = {}, {}
     for path in paths:
-        folders.setdefault(path.rsplit("/", 1)[0], []).append(path)
+        folders.setdefault(path.rpartition("/")[0], []).append(path)
     listings = {"": _tree(repo, root_tree)}
 
     def listing(folder):
@@ -168,7 +173,7 @@ def _paths_at(repo, root_tree, paths):
             if entries is None:
                 found[path] = At(OTHER)
                 continue
-            entry = entries.get(path.rsplit("/", 1)[1])
+            entry = entries.get(path.rpartition("/")[2])
             if entry is None:
                 found[path] = At(ABSENT)
             elif entry.get("type") == "blob" and entry.get("mode") == FILE_MODE:
@@ -204,16 +209,19 @@ def _owned(repo, base_sha, branch_sha):
     if compared.get("total_commits", len(commits)) > len(commits) or len(commits) > MAX_COMMITS_LOOKED_AT:
         raise Failed("branch_not_mine")
     for commit in commits:
-        merging_the_default = len(commit.get("parents") or []) > 1
         mine = ((commit.get("author") or {}).get("login") == repo.bot
                 and ((commit.get("commit") or {}).get("verification") or {}).get("verified") is True)
-        if not mine and not merging_the_default:
+        if not mine:
             raise Failed("branch_not_mine")
     return str(compared.get("status") or "")
 
 
-def survey(repo, paths, root_catalog="catalog-info.yaml", branch=BRANCH):
-    """Read what is there for publishing a set of files, without writing. Raises Failed when it cannot go on."""
+def survey(repo, paths, root_catalog="catalog-info.yaml", destination_catalog=None, branch=BRANCH):
+    """Read what is there for publishing a set of files, without writing. Raises Failed when it cannot go on.
+
+    paths are every path the set may change. The root catalog is read at the pinned
+    default commit; so is the destination catalog, one of the paths, when it is a file.
+    """
     repo.connect()
     _, about = repo.get("")
     if str((about.get("owner") or {}).get("login", "")).lower() != repo.app.org.lower():
@@ -248,6 +256,8 @@ def survey(repo, paths, root_catalog="catalog-info.yaml", branch=BRANCH):
         found.root_catalog = read_blob(repo, at_base[root_catalog].sha)
         if found.root_catalog is None:
             found.root_catalog_kind = "too_large"
+    if destination_catalog and found.base[destination_catalog].kind == FILE:
+        found.destination_catalog = read_blob(repo, found.base[destination_catalog].sha)
 
     pulls = _pulls(repo, branch)
     opened = [p for p in pulls if p.get("state") == "open"]
@@ -266,3 +276,145 @@ def survey(repo, paths, root_catalog="catalog-info.yaml", branch=BRANCH):
     elif opened:
         raise Failed("branch_not_mine")
     return found
+
+
+# --- writing ------------------------------------------------------------------
+
+
+def _expected(found, files):
+    """What every surveyed path must hold once the set is published: its blob ID, or the default's."""
+    return {path: (At(FILE, blob_sha(files[path])) if path in files else at)
+            for path, at in found.base.items()}
+
+
+def _check_tree(repo, found, tree_sha, files):
+    """Say whether a candidate tree holds exactly the set on top of the default branch, and nothing else."""
+    new_root, old_root = _tree(repo, tree_sha), _tree(repo, found.base_tree)
+    folders = sorted({path.rsplit("/", 1)[0] for path in files})
+    if len(folders) != 1:
+        return False
+    parts = folders[0].split("/")
+    new_listing, old_listing = new_root, old_root
+    for depth, part in enumerate(parts):
+        others_new = {k: v for k, v in new_listing.items() if k != part}
+        others_old = {k: v for k, v in (old_listing or {}).items() if k != part}
+        if others_new != others_old:
+            return False
+        entry = new_listing.get(part)
+        if not entry or entry.get("type") != "tree":
+            return False
+        old_entry = (old_listing or {}).get(part)
+        new_listing = _tree(repo, entry["sha"])
+        old_listing = _tree(repo, old_entry["sha"]) if old_entry and old_entry.get("type") == "tree" else {}
+    names = {path.rsplit("/", 1)[1]: blob_sha(text) for path, text in files.items()}
+    for name, entry in new_listing.items():
+        if name in names:
+            if entry.get("sha") != names[name] or entry.get("mode") != FILE_MODE:
+                return False
+        elif entry != (old_listing or {}).get(name):
+            return False
+    return set(names) <= set(new_listing)
+
+
+def _reconcile(repo, found, commit, stage, branch=BRANCH):
+    """Read, never write, what is left after a failure, and raise Incomplete saying so."""
+    try:
+        now = _ref(repo, branch)
+        state = "complete" if commit and now == commit else "unchanged"
+    except Failed:
+        state = "unknown"
+    if found.open_pull:
+        raise Incomplete(stage, state, "open", found.open_pull["url"], found.open_pull["number"])
+    try:
+        opened = [p for p in _pulls(repo, branch)
+                  if p.get("state") == "open" and (p.get("user") or {}).get("login") == repo.bot]
+    except Failed:
+        raise Incomplete(stage, state, "unknown") from None
+    if opened:
+        raise Incomplete(stage, state, "open", opened[0]["html_url"], opened[0]["number"])
+    raise Incomplete(stage, state, "none")
+
+
+def _unmoved(repo, found, branch):
+    """Say whether the repository, its default branch, the app's branch and pull request are as surveyed."""
+    _, about = repo.get("")
+    if str(about.get("name") or "") != found.name or about.get("default_branch") != found.default:
+        return False
+    if (about.get("private") is not True or about.get("visibility") == "public") != found.public:
+        return False
+    if _ref(repo, found.default) != found.base_sha or _ref(repo, branch) != found.branch_sha:
+        return False
+    opened = [p for p in _pulls(repo, branch) if p.get("state") == "open"]
+    return [p["number"] for p in opened] == ([found.open_pull["number"]] if found.open_pull else [])
+
+
+def publish(repo, found, files, title, body, message, branch=BRANCH):
+    """Publish a set of files from what `survey` found. Return a Result.
+
+    Called only after a person has agreed. files maps each path to its exact text. The
+    outcome is OPENED, UPDATED, CURRENT (the app's open pull request already holds the
+    set: nothing is written) or NO_CHANGE (the default branch already holds it and no
+    pull request is open: nothing is written, and number and url are None).
+
+    Raises Failed when nothing was written, and Incomplete once a write was attempted
+    and the publication did not complete.
+    """
+    expected = _expected(found, files)
+    if found.default == branch:
+        raise Failed("branch_not_mine")
+    if found.open_pull and found.branch_sha and all(found.head.get(p) == a for p, a in expected.items()):
+        return Result(CURRENT, found.open_pull["number"], found.open_pull["url"], found.branch_sha)
+    if not found.open_pull and all(found.base.get(p) == a for p, a in expected.items()):
+        return Result(NO_CHANGE, None, None, None)
+    if not _unmoved(repo, found, branch):
+        raise Failed("changed")
+
+    stage, commit = "objects", ""
+    try:
+        _, tree = repo.write("POST", "/git/trees", {
+            "base_tree": found.base_tree,
+            "tree": [{"path": path, "mode": FILE_MODE, "type": "blob", "content": text}
+                     for path, text in sorted(files.items())],
+        }, accept=(201,))
+        tree_sha = (tree or {}).get("sha")
+        if not tree_sha or not _check_tree(repo, found, tree_sha, files):
+            raise Failed("cannot_write")
+        if not found.branch_sha or found.branch_status == "behind":
+            parents = [found.base_sha]
+        elif found.branch_status in ("ahead", "identical"):
+            parents = [found.branch_sha]
+        else:
+            parents = [found.branch_sha, found.base_sha]
+        _, made = repo.write("POST", "/git/commits",
+                             {"message": message, "tree": tree_sha, "parents": parents}, accept=(201,))
+        commit = (made or {}).get("sha") or ""
+        if not commit or ((made or {}).get("tree") or {}).get("sha") != tree_sha:
+            raise Failed("cannot_write")
+        if not _unmoved(repo, found, branch):
+            raise Failed("changed")
+
+        stage = "ref"
+        if found.branch_sha:
+            repo.write("PATCH", f"/git/refs/heads/{_quote(branch)}", {"sha": commit, "force": False},
+                       accept=(200,))
+        else:
+            repo.write("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit}, accept=(201,))
+        if _ref(repo, branch) != commit:
+            raise Failed("changed")
+
+        stage = "pull"
+        if found.open_pull:
+            return Result(UPDATED, found.open_pull["number"], found.open_pull["url"], commit)
+        status, pull = repo.write("POST", "/pulls", {"title": title, "head": branch,
+                                                      "base": found.default, "body": body},
+                                  accept=(201, 422))
+        if status == 201:
+            return Result(OPENED, pull["number"], pull["html_url"], commit)
+        # One was opened since the survey: link it if it is the app's own.
+        opened = [p for p in _pulls(repo, branch)
+                  if p.get("state") == "open" and (p.get("user") or {}).get("login") == repo.bot]
+        if opened:
+            return Result(OPENED, opened[0]["number"], opened[0]["html_url"], commit)
+    except Failed:
+        pass  # Nothing of the failure travels on: what is left is read below.
+    _reconcile(repo, found, commit, stage, branch)

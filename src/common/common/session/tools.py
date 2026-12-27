@@ -664,7 +664,13 @@ class Turn:
         if not summary:
             raise Refused("Give a summary of what changed.")
         session.hld["pendingPublication"] = None
-        revision = session.freeze_revision(render.artifact_files(session, self.agent_name), summary)
+        files = render.artifact_files(session, self.agent_name)
+        current = session.current_revision()
+        if current is not None and rec.set_digest(files) == current["setDigest"]:
+            session.hld["pendingCorrection"] = False
+            return (f"The files come out exactly as {current['id']}, which was already posted, so "
+                    "nothing new was posted. Say so.")
+        revision = session.freeze_revision(files, summary)
         self._attach_revision(session, revision, notes=False)
         return (
             f"Posted the {len(revision['files'])} revised files as {revision['id']}. Say what "
