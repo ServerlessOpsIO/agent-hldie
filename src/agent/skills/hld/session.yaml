@@ -1,0 +1,114 @@
+# The hld skill: a high-level design written as nine Markdown files, one for each of the
+# author's templates in templates/. The format is in docs/handbook/10-guided-sessions.md.
+#
+# A skill with an `artifacts` profile records design entries against the sections of its
+# templates, not kinds of record, so it has no `records`. Each template is one stage, in
+# the order of its numeric prefix, and a final review stage follows them.
+subject: project
+document:
+  title: HLD
+  filename: hld
+  method: Each finding and decision shows who confirmed it.
+opening:
+  - the HLD is written for the one repository named at the start; another repository needs a new session
+  - its nine files follow the author's HLD templates, one stage for each, then a final review
+  - every finding and decision stays open until participants confirm it, and the files name who confirmed each
+  - a draft can be posted at any time; the finished files and the notes are posted when they agree to finish
+stages:
+  - name: intro
+    title: Introduction
+  - name: scope
+    title: Scope and requirements
+  - name: architecture
+    title: Architecture overview
+  - name: operations
+    title: Operational excellence
+  - name: security
+    title: Security
+  - name: reliability
+    title: Reliability
+  - name: performance
+    title: Performance
+  - name: cost
+    title: Cost optimization
+  - name: risks
+    title: Risks and open questions
+  - name: review
+    title: Final review
+artifacts:
+  # Raise this when a template or the mapping below changes.
+  version: "2026-12-25"
+  templates: templates
+  files:
+    - name: 00-index.md
+      stage: intro
+      sections:
+        - {key: title, heading: '# \<PROJECT\> HLD', content: none}
+        - {key: contents, heading: '# Table Of Contents', content: contents}
+        - {key: intro, heading: '# Intro'}
+    - name: 01-scope-and-requirements.md
+      stage: scope
+      sections:
+        - {key: scope, heading: '# Scope and requirements'}
+        - {key: goals, heading: '## Goals and Success'}
+        - {key: constraints, heading: '## Constraints & Assumptions'}
+        - {key: requirements, heading: '## Requirements'}
+        - {key: functional, heading: '### Functional requirements'}
+        - {key: non_functional, heading: '### Non-functional requirements'}
+    - name: 02-architecture-overview.md
+      stage: architecture
+      sections:
+        - {key: architecture, heading: '# Architecture overview'}
+        - {key: technology, heading: '## Technology Choices'}
+        - {key: dependencies, heading: '## External Dependencies'}
+        - {key: logical_physical, heading: '## Logical and Physical Architecture'}
+        - {key: data_design, heading: '## Data Design'}
+        - {key: api_design, heading: '## API Design'}
+        - {key: request_flows, heading: '## Request Flows'}
+    - name: 03-operational-excellence.md
+      stage: operations
+      sections:
+        - {key: operations, heading: '# Operational Excellence'}
+        - {key: development_cycle, heading: '## Development Cycle'}
+        - {key: testing, heading: '## Testing'}
+        - {key: integration, heading: '## Integration'}
+        - {key: deployment, heading: '## Deployment'}
+        - {key: observability, heading: '## Observability'}
+        - {key: logs, heading: '### Logs'}
+        - {key: monitoring, heading: '### Monitoring'}
+        - {key: alerts, heading: '### Alerts'}
+        - {key: notifications, heading: '### Notifications'}
+        - {key: incident_response, heading: '## Incident Response'}
+    - name: 04-security.md
+      stage: security
+      sections:
+        - {key: security, heading: '# Security'}
+        - {key: authn_authz, heading: '## Authentication & Authorization'}
+        - {key: data_classification, heading: '## Data Classifications & Security'}
+        - {key: secrets, heading: '## Secrets Management'}
+        - {key: security_monitoring, heading: '## Security Monitoring'}
+        - {key: compliance, heading: '## Compliance & Regulatory'}
+        - {key: threats, heading: '## Threats & Mitigations'}
+    - name: 05-reliability.md
+      stage: reliability
+      sections:
+        - {key: reliability, heading: '# Reliability'}
+        - {key: availability, heading: '## Availability'}
+        - {key: failure_modes, heading: '## Failure Modes'}
+        - {key: backups, heading: '## Backups'}
+        - {key: dr, heading: '## DR'}
+    - name: 06-performance.md
+      stage: performance
+      sections:
+        - {key: performance, heading: '# Performance'}
+        - {key: traffic, heading: '## Expected Traffic & Usage'}
+        - {key: scaling, heading: '## Scaling'}
+        - {key: caching, heading: '## Caching'}
+    - name: 07-cost-optimization.md
+      stage: cost
+      sections:
+        - {key: cost, heading: '# Cost Optimization'}
+    - name: 08-risks-and-open-questions.md
+      stage: risks
+      sections:
+        - {key: risks, heading: '# Risks And Open Questions'}
