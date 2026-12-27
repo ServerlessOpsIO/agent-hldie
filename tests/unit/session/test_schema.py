@@ -104,3 +104,92 @@ def test_a_folder_without_the_file_or_with_bad_yaml_is_refused(tmp_path):
     (tmp_path / "session.yaml").write_text("- a list", encoding="utf-8")
     with pytest.raises(sch.SchemaError, match="mapping"):
         sch.load(tmp_path)
+
+
+# --- the artifact-set profile (spec 002) -----------------------------------------
+
+import shutil  # noqa: E402
+
+import loader  # noqa: E402
+
+HLD_DIR = loader.SKILLS_DIR / "hld"
+
+
+@pytest.fixture
+def hld_folder(tmp_path):
+    target = tmp_path / "hld"
+    shutil.copytree(HLD_DIR, target)
+    return target
+
+
+def hld_data():
+    return yaml.safe_load((HLD_DIR / "session.yaml").read_text())
+
+
+def hld_changed(change):
+    data = hld_data()
+    change(data)
+    return data
+
+
+def test_a_skill_without_a_profile_has_none():
+    assert sch.parse(GOOD).artifacts is None
+
+
+def test_the_profile_is_read_with_its_templates(hld_folder):
+    schema = sch.load(hld_folder)
+    profile = schema.artifacts
+    assert profile.version and len(profile.files) == 9
+    assert schema.kinds == {}
+    slot = profile.slot("goals")
+    assert (slot.level, slot.heading, slot.content) == (2, "Goals and Success", "entries")
+    assert slot.guidance == "Enumerate the goals of this software and what success looks like."
+    assert profile.slot("title").heading == sch.PROJECT_PLACEHOLDER + " HLD"
+
+
+def test_template_headings_are_read_with_their_guidance():
+    text = "# Title\n\n<!-- Say it. -->\n\n## Part\n\n<!-- More. -->\n\n### Sub\n"
+    assert sch.template_headings(text) == [(1, "Title", "Say it."), (2, "Part", "More."), (3, "Sub", "")]
+
+
+@pytest.mark.parametrize("text", ["No heading at all\n", "## Starts below the title\n",
+                                  "# Title\n\nSome text that is not guidance.\n"])
+def test_a_template_with_anything_but_headings_and_guidance_is_refused(text):
+    with pytest.raises(sch.SchemaError):
+        sch.template_headings(text)
+
+
+@pytest.mark.parametrize("change, problem", [
+    (lambda d: d["artifacts"].pop("files"), "artifacts.files"),
+    (lambda d: d["artifacts"].update(version=""), "artifacts.version"),
+    (lambda d: d["artifacts"].update(colour="red"), "unknown setting colour"),
+    (lambda d: d["artifacts"].update(templates="../elsewhere"), "artifacts.templates"),
+    (lambda d: d["artifacts"]["files"][1].update(name="../01-scope-and-requirements.md"), "name"),
+    (lambda d: d["artifacts"]["files"][1].update(name="01-Scope.md"), "name"),
+    (lambda d: d["artifacts"]["files"].reverse(), "order"),
+    (lambda d: d["artifacts"]["files"].pop(4), "05-reliability.md"),
+    (lambda d: d["artifacts"]["files"][2].update(stage="nowhere"), "stage"),
+    (lambda d: d["artifacts"]["files"][2].update(stage=d["artifacts"]["files"][1]["stage"]), "stage"),
+    (lambda d: d["artifacts"]["files"][1]["sections"][1].update(key="Goals"), "key"),
+    (lambda d: d["artifacts"]["files"][1]["sections"][1].update(key="scope"), "twice"),
+    (lambda d: d["artifacts"]["files"][1]["sections"][1].update(heading="## Goals"), "heading"),
+    (lambda d: d["artifacts"]["files"][1]["sections"][1].update(heading="### Goals and Success"), "heading"),
+    (lambda d: d["artifacts"]["files"][1]["sections"].pop(2), "01-scope-and-requirements.md"),
+    (lambda d: d["artifacts"]["files"][1]["sections"].reverse(), "01-scope-and-requirements.md"),
+    (lambda d: d["artifacts"]["files"][1]["sections"][1].update(content="table"), "content"),
+    (lambda d: d["artifacts"]["files"][3]["sections"][0].update(content="contents"), "contents"),
+])
+def test_a_bad_profile_is_refused_with_the_place(hld_folder, change, problem):
+    with pytest.raises(sch.SchemaError, match=problem):
+        sch.parse(hld_changed(change), hld_folder)
+
+
+def test_a_profile_needs_its_skill_s_folder():
+    with pytest.raises(sch.SchemaError, match="templates"):
+        sch.parse(hld_data(), None)
+
+
+def test_a_template_file_that_is_not_in_the_profile_is_refused(hld_folder):
+    (hld_folder / "templates" / "09-extra.md").write_text("# Extra\n", encoding="utf-8")
+    with pytest.raises(sch.SchemaError, match="09-extra.md"):
+        sch.load(hld_folder)
