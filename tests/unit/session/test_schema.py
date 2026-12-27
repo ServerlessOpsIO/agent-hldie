@@ -167,7 +167,7 @@ def test_a_template_with_anything_but_headings_and_guidance_is_refused(text):
     (lambda d: d["artifacts"]["files"][1].update(name="../01-scope-and-requirements.md"), "name"),
     (lambda d: d["artifacts"]["files"][1].update(name="01-Scope.md"), "name"),
     (lambda d: d["artifacts"]["files"].reverse(), "order"),
-    (lambda d: d["artifacts"]["files"].pop(4), "05-reliability.md"),
+    (lambda d: d["artifacts"]["files"].pop(5), "05-reliability.md"),
     (lambda d: d["artifacts"]["files"][2].update(stage="nowhere"), "stage"),
     (lambda d: d["artifacts"]["files"][2].update(stage=d["artifacts"]["files"][1]["stage"]), "stage"),
     (lambda d: d["artifacts"]["files"][1]["sections"][1].update(key="Goals"), "key"),

@@ -373,8 +373,243 @@ def load(folder):
 
 
 # --- the artifact-set profile -------------------------------------------------
+#
+# An opt-in block of session.yaml, `artifacts`, says that a session produces a set
+# of Markdown files laid out from templates packaged with the skill, in place of the
+# one written document. Each template is one file of the set, in the order of its
+# numeric prefix, and belongs to one stage. Every heading in a template is a section
+# slot with a stable key; the comment under a heading is the author's guidance for
+# it, given to the model and never written into a file.
+#
+#   artifacts:
+#     version: "2026-12-25"
+#     templates: templates
+#     files:
+#       - name: 00-index.md
+#         stage: intro
+#         sections:
+#           - {key: title, heading: '# \<PROJECT\> HLD', content: none}
+#           - {key: contents, heading: '# Table Of Contents', content: contents}
+#           - {key: intro, heading: '# Intro'}
+#
+# content is `entries` (the default: what participants give is recorded here),
+# `contents` (links to the other files, laid out by the program) or `none`.
+
+PROJECT_PLACEHOLDER = "\\<PROJECT\\>"
+ENTRIES, CONTENTS, NONE = "entries", "contents", "none"
+SLOT_CONTENTS = (ENTRIES, CONTENTS, NONE)
+MAX_FILES = 20
+MAX_TEMPLATE_BYTES = 64 * 1024
+
+_TEMPLATE_FILE = re.compile(r"^(\d{2})-[a-z0-9][a-z0-9-]{0,60}\.md$")
+_FOLDER = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
+_HEADING = re.compile(r"^(#{1,6}) +(\S.*?)\s*$")
+_COMMENT = re.compile(r"<!--(.*?)-->", re.DOTALL)
+
+
+@dataclass(frozen=True)
+class Slot:
+    """One section of a file: a heading of its template, and where its content comes from."""
+
+    key: str
+    level: int
+    heading: str
+    content: str
+    guidance: str
+
+
+@dataclass(frozen=True)
+class ArtifactFile:
+    name: str
+    stage: str
+    slots: tuple
+
+    @property
+    def title(self):
+        return self.slots[0].heading
+
+
+@dataclass(frozen=True)
+class ArtifactProfile:
+    version: str
+    files: tuple
+
+    @property
+    def names(self):
+        return tuple(spec.name for spec in self.files)
+
+    @property
+    def content_keys(self):
+        """The keys of every section that holds what participants give, in order."""
+        return tuple(slot.key for spec in self.files for slot in spec.slots if slot.content == ENTRIES)
+
+    def file(self, name):
+        return next((spec for spec in self.files if spec.name == name), None)
+
+    def file_for_stage(self, stage):
+        return next((spec for spec in self.files if spec.stage == stage), None)
+
+    def file_of(self, key):
+        return next((spec for spec in self.files if any(slot.key == key for slot in spec.slots)), None)
+
+    def slot(self, key):
+        for spec in self.files:
+            for slot in spec.slots:
+                if slot.key == key:
+                    return slot
+        return None
+
+
+def template_headings(text):
+    """Return a template's headings as [(level, text, guidance)], in order.
+
+    A template is headings and the author's guidance in HTML comments, and nothing
+    else; it begins with a level-one heading. Raises SchemaError for anything else.
+    """
+    found = []
+    body = []
+
+    def close():
+        rest = _COMMENT.sub("", "\n".join(body))
+        if rest.strip():
+            raise SchemaError("holds text that is neither a heading nor guidance")
+        guidance = " ".join(" ".join(c.split()) for c in _COMMENT.findall("\n".join(body)) if c.strip())
+        if found:
+            found[-1] = found[-1][:2] + (guidance,)
+        body.clear()
+
+    for line in text.splitlines():
+        heading = _HEADING.match(line)
+        if heading:
+            close()
+            found.append((len(heading.group(1)), heading.group(2), ""))
+        else:
+            if not found and line.strip():
+                raise SchemaError("must begin with a heading")
+            body.append(line)
+    close()
+    if not found or found[0][0] != 1:
+        raise SchemaError("must begin with a level-one heading")
+    return found
+
+
+def _templates_folder(value, folder):
+    if folder is None:
+        raise SchemaError("artifacts.templates: the skill's folder is needed to find its templates")
+    if not isinstance(value, str) or not _FOLDER.match(value):
+        raise SchemaError("artifacts.templates must name a folder beside session.yaml")
+    root = Path(folder).resolve()
+    path = Path(folder) / value
+    if path.is_symlink() or not path.is_dir() or path.resolve().parent != root:
+        raise SchemaError("artifacts.templates must name a folder beside session.yaml")
+    return path
+
+
+def _read_template(path, name):
+    """Return a packaged template's text. It must be a plain file inside the templates folder."""
+    if path.is_symlink() or not path.is_file() or path.resolve().parent != path.parent.resolve():
+        raise SchemaError(f"artifacts: templates/{name} is missing or is not a plain file")
+    data = path.read_bytes()
+    if len(data) > MAX_TEMPLATE_BYTES:
+        raise SchemaError(f"artifacts: templates/{name} is too large")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise SchemaError(f"artifacts: templates/{name} is not UTF-8") from error
+
+
+def _slots(spec, where, name, template, keys):
+    given = spec.get("sections")
+    if not isinstance(given, list) or not given:
+        raise SchemaError(f"{where}.sections must list the template's headings")
+    try:
+        headings = template_headings(template)
+    except SchemaError as error:
+        raise SchemaError(f"artifacts: templates/{name} {error}") from error
+    slots = []
+    for number, section in enumerate(given):
+        here = f"{where}.sections[{number}]"
+        if not isinstance(section, dict) or set(section) - {"key", "heading", "content"}:
+            raise SchemaError(f"{here} must be a mapping of key, heading and content")
+        key = section.get("key")
+        if not isinstance(key, str) or not _NAME.match(key):
+            raise SchemaError(f"{here}.key is lower case letters, digits and _")
+        if key in keys:
+            raise SchemaError(f"{here}.key: {key} is given twice")
+        keys.add(key)
+        heading = _HEADING.match(str(section.get("heading") or ""))
+        if not heading:
+            raise SchemaError(f"{here}.heading must be a Markdown heading, such as '## Goals'")
+        content = section.get("content", ENTRIES)
+        if content not in SLOT_CONTENTS:
+            raise SchemaError(f"{here}.content must be one of: {', '.join(SLOT_CONTENTS)}")
+        slots.append((key, len(heading.group(1)), heading.group(2), content))
+    declared = [(level, text) for _, level, text, _ in slots]
+    actual = [(level, text) for level, text, _ in headings]
+    if declared != actual:
+        wrong = next((i for i, pair in enumerate(declared) if i >= len(actual) or pair != actual[i]),
+                     len(declared))
+        raise SchemaError(
+            f"{where}: the sections do not match the headings of templates/{name} "
+            f"(first difference at heading {wrong + 1})"
+        )
+    return tuple(
+        Slot(key=key, level=level, heading=text, content=content, guidance=headings[i][2])
+        for i, (key, level, text, content) in enumerate(slots)
+    )
 
 
 def parse_artifacts(spec, stages, folder):
-    """Return the artifact-set profile of a session.yaml, or raise SchemaError."""
-    raise SchemaError("artifacts: this engine does not lay out artifact sets yet")
+    """Return the artifact-set profile of a session.yaml, or raise SchemaError.
+
+    The files must be exactly the templates packaged in the skill's templates
+    folder, in the order of their numeric prefixes. Each belongs to its own stage,
+    and the files' stages come in the order of the stages. Every heading of a
+    template is given a stable key, in order and at its level.
+    """
+    spec = _mapping(spec, "artifacts")
+    unknown = set(spec) - {"version", "templates", "files"}
+    if unknown:
+        raise SchemaError(f"artifacts: unknown setting {sorted(unknown)[0]}")
+    version = spec.get("version")
+    if not isinstance(version, (str, int)) or not str(version).strip():
+        raise SchemaError("artifacts.version must be given")
+    folder_path = _templates_folder(spec.get("templates"), folder)
+
+    given = spec.get("files")
+    if not isinstance(given, list) or not given or len(given) > MAX_FILES:
+        raise SchemaError(f"artifacts.files must list between 1 and {MAX_FILES} files")
+    stage_names = [stage.name for stage in stages]
+    files, keys, used_stages, contents = [], set(), [], 0
+    for number, entry in enumerate(given):
+        where = f"artifacts.files[{number}]"
+        if not isinstance(entry, dict) or set(entry) - {"name", "stage", "sections"}:
+            raise SchemaError(f"{where} must be a mapping of name, stage and sections")
+        name = entry.get("name")
+        if not isinstance(name, str) or not _TEMPLATE_FILE.match(name):
+            raise SchemaError(f"{where}.name must be a template's file name, such as 01-scope.md")
+        stage = entry.get("stage")
+        if stage not in stage_names or stage in used_stages:
+            raise SchemaError(f"{where}.stage must name a stage of its own")
+        used_stages.append(stage)
+        template = _read_template(folder_path / name, name)
+        slots = _slots(entry, where, name, template, keys)
+        files.append(ArtifactFile(name=name, stage=stage, slots=slots))
+
+    names = [spec_.name for spec_ in files]
+    if names != sorted(names) or len({n[:2] for n in names}) != len(names):
+        raise SchemaError("artifacts.files must be in the order of their numeric prefixes, each once")
+    if used_stages != [s for s in stage_names if s in used_stages]:
+        raise SchemaError("artifacts.files: the files' stages must be in the order of the stages")
+    for number, spec_ in enumerate(files):
+        holds = sum(1 for slot in spec_.slots if slot.content == CONTENTS)
+        if holds and number != 0:
+            raise SchemaError(f"artifacts.files[{number}]: only the first file may hold the contents")
+        contents += holds
+    if contents > 1:
+        raise SchemaError("artifacts.files: the contents may be given once")
+    packaged = sorted(p.name for p in folder_path.iterdir() if p.name.endswith(".md"))
+    extra = sorted(set(packaged) - set(names))
+    if extra:
+        raise SchemaError(f"artifacts.files: templates/{extra[0]} is packaged and not listed")
+    return ArtifactProfile(version=str(version).strip(), files=tuple(files))
