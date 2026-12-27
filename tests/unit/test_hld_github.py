@@ -65,16 +65,12 @@ def head(hub, branch=gh.BRANCH):
     return hub.repos[REPO].files(branch)
 
 
-def no_partial_set_was_ever_visible(hub, record):
-    """At every write, each open pull request's head held either none of the new set or all of it."""
-    wanted = approved(record)
+def no_partial_set_was_ever_visible(hub, *complete_sets):
+    """At every write, each open pull request's head held one whole approved set, never a mix."""
+    allowed = [tuple(files.get(path) for path in PATHS) for files in complete_sets]
     for step in hub.ledger:
         for number, files in step["heads"].items():
-            matching = [path for path in wanted if files.get(path) == wanted[path]]
-            assert len(matching) in (0, len(wanted)) or all(
-                files.get(p) == wanted[p] for p in wanted), (step["call"], number, len(matching))
-            if matching:
-                assert len(matching) == len(wanted), (step["call"], number)
+            assert tuple(files.get(path) for path in PATHS) in allowed, (step["call"], number)
 
 
 def assert_whole_set_at_head(hub, record):
@@ -177,7 +173,7 @@ def test_a_new_pull_request_holds_all_nine_files_exactly_and_an_unchanged_one_is
                   if head(hub).get(p) != hub.repos[REPO].files("main").get(p))
     assert diff == PATHS[1:]  # 00-index.md is already on the default branch, byte for byte
     assert writes_to_the_default_branch(hub) == []
-    no_partial_set_was_ever_visible(hub, record)
+    no_partial_set_was_ever_visible(hub, approved(record))
 
 
 def test_the_writes_are_one_tree_one_commit_one_ref_and_one_pull_request(app, hub, record):
@@ -195,17 +191,18 @@ def test_only_the_approved_paths_change(app, hub, record):
 
 def test_an_open_pull_request_of_the_app_is_advanced_once_to_the_whole_new_set(app, hub, record):
     carry_out(app, record, plan(app, record))
+    old = approved(record)
     record.next_turn()
     record.update_entry("E1", text="Links are far too long to share.")
-    record.freeze_revision(__import__("common.session.render", fromlist=["x"]).artifact_files(record, "HLDie"),
-                           "E1 reworded.")
+    from common.session import render
+    record.freeze_revision(render.artifact_files(record, "HLDie"), "E1 reworded.")
     hub.ledger.clear()
     result = carry_out(app, record, plan(app, record))
     assert result.outcome == gh.UPDATED and len(hub.open_pulls(REPO)) == 1
     assert_whole_set_at_head(hub, record)
     calls = [method + " " + path.split("/repos/ExampleOrg/shortener")[1] for method, path in hub.writes()]
     assert calls[-3:] == ["POST /git/trees", "POST /git/commits", "PATCH /git/refs/heads/docs/hld"]
-    no_partial_set_was_ever_visible(hub, record)
+    no_partial_set_was_ever_visible(hub, old, approved(record))
 
 
 def test_an_existing_pull_request_already_holding_the_set_is_linked_without_writing(app, hub, record):
@@ -233,6 +230,7 @@ def test_a_default_branch_that_moved_on_since_the_plan_is_drift_and_nothing_is_e
 
 def test_a_concurrent_advance_of_the_app_s_branch_is_not_overwritten(app, hub, record):
     carry_out(app, record, plan(app, record))
+    old = approved(record)
     record.next_turn()
     record.update_entry("E1", text="Links are far too long.")
     from common.session import render
@@ -246,7 +244,7 @@ def test_a_concurrent_advance_of_the_app_s_branch_is_not_overwritten(app, hub, r
     assert stopped.value.branch in ("unchanged", "unknown")
     assert hub.repos[REPO].head(gh.BRANCH) != before  # the other writer's commit stands
     assert "late.md" in head(hub)
-    no_partial_set_was_ever_visible(hub, record)
+    no_partial_set_was_ever_visible(hub, old, approved(record))
 
 
 # --- failures after an accepted write: no partial set, an honest report, no retry ----------
@@ -263,7 +261,7 @@ def test_an_accepted_write_whose_answer_is_lost_is_reconciled_by_reading(app, hu
     with pytest.raises(gh.Incomplete) as stopped:
         carry_out(app, record, plan(app, record))
     assert (stopped.value.branch, stopped.value.pull) == (branch, pull)
-    no_partial_set_was_ever_visible(hub, record)
+    no_partial_set_was_ever_visible(hub, approved(record))
     if branch == "complete":
         assert_whole_set_at_head(hub, record)
     writes = [m + " " + p for m, p in hub.writes()]
@@ -298,6 +296,7 @@ def test_a_failure_before_any_object_was_accepted_changes_nothing(app, hub, reco
 
 def test_a_failed_update_never_shows_an_open_pull_request_a_partial_set(app, hub, record):
     carry_out(app, record, plan(app, record))
+    old = approved(record)
     from common.session import render
     record.next_turn()
     record.update_entry("E1", text="Links are far too long.")
@@ -307,7 +306,7 @@ def test_a_failed_update_never_shows_an_open_pull_request_a_partial_set(app, hub
     with pytest.raises(gh.Incomplete) as stopped:
         carry_out(app, record, plan(app, record))
     assert stopped.value.branch == "complete" and stopped.value.pull == "open"
-    no_partial_set_was_ever_visible(hub, record)
+    no_partial_set_was_ever_visible(hub, old, approved(record))
     assert_whole_set_at_head(hub, record)
 
 
