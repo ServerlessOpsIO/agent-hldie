@@ -136,9 +136,25 @@ Response body:
 
 `documents` is present only when the reply carries some.
 
+When the documents include a frozen artifact set (an HLD's nine files, see
+[Guided sessions](10-guided-sessions.md)), the reply also carries `delivery`: the set's
+`sessionId`, `revisionId`, `setDigest`, and each file's `filename` and SHA-256 `digest`. Once
+Slack has taken every one of those files with exactly those bytes, the Slack worker sends a
+second request in the same runtime session, with no prompt and no model call:
+
+```json
+{ "deliveryReceipt": { "sessionId": "...", "revisionId": "r1", "setDigest": "...",
+                       "eventRef": { "eventId": "Ev0123", "ts": "1731790000.111111" } } }
+```
+
+The agent keeps it only for a revision the session holds with that digest, and answers
+`{"kind": "delivery_recorded"}`, or `{"kind": "delivery_refused"}` when it does not match.
+Publishing an HLD needs that record.
+
 | Situation | HTTP | `kind` |
 | --- | --- | --- |
 | The agent replied | 200 | `answer` |
+| A delivery receipt was kept, or did not match | 200 | `delivery_recorded`, `delivery_refused` |
 | The agent judged that the message needed nothing from it | 200 | `no_reply` |
 | Empty, missing or over-length prompt | 200 | `input_rejection` |
 | The agent could not reply | 500 | `error` |

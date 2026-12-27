@@ -685,3 +685,20 @@ def test_a_delivery_receipt_is_kept_for_its_exact_revision_without_calling_the_m
     assert rec.delivered(state, receipt["sessionId"], "r1", receipt["setDigest"])
     assert records.json[-1]["kind"] == "delivery_recorded"
     assert "Ev1" not in json.dumps(records.json)
+
+
+def test_an_hld_session_logs_no_participant_words_and_no_file_content(hld_skill, model, remembered, context, records):
+    say(model, [("start_session", {"skill": "hld", "subject": "Pelican Links", "repository": "shortener"})],
+        "Opening.")
+    main.invoke({"prompt": "an HLD for shortener", "speakerName": hx.ANA, "messageId": "m1"}, context)
+    say(model, [("add_entry", {"section": "intro", "kind": "decision", "text": "Use the heron queue."})], "E1.")
+    main.invoke({"prompt": "we use the heron queue", "speakerName": hx.ANA, "messageId": "m2"}, context)
+    say(model, [("request_change", {"action": "finish"})], "About to post.")
+    main.invoke({"prompt": "finish", "speakerName": hx.ANA, "messageId": "m3"}, context)
+    say(model, [("resolve_change", {"confirmed": True})], "Posted.")
+    reply = main.invoke({"prompt": "ok", "speakerName": hx.ANA, "messageId": "m4"}, context)
+    receipt = {k: reply["delivery"][k] for k in ("sessionId", "revisionId", "setDigest")}
+    main.invoke({"deliveryReceipt": receipt}, context)
+    logged = "\n".join(records.lines)
+    for secret in ("Pelican", "heron", hx.ANA, "00-index", "shortener"):
+        assert secret not in logged, secret
