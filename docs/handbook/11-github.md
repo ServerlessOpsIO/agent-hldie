@@ -109,6 +109,99 @@ participant gave one, a path. It writes no title, description, commit message or
   closed without being merged, or when another conversation's pull request is open,
   HLDie says so and asks before doing anything.
 
+## Publishing an HLD
+
+An HLD (the `hld` skill, see [Guided sessions](10-guided-sessions.md)) is nine files, not one
+document, and is published under stricter rules. The shared defaults above are unchanged for
+every other skill. Where the two differ for an HLD, these hold. They are kept by code in
+`src/agent/publishing.py` (the approval), `src/agent/publish.py` (the plan),
+`src/agent/hld_catalog.py` (the catalog entry) and `src/common/common/github/hld.py` (the
+GitHub steps), whatever the model was told.
+
+### The target and the paths
+
+- **Only the repository the session is bound to.** It is bound when the session starts, to
+  the repository a participant named. Asked to publish anywhere else, HLDie refuses without
+  calling GitHub: another repository needs a new session.
+- **Only `docs/hld/`**, with the template names: `docs/hld/00-index.md` to
+  `docs/hld/08-risks-and-open-questions.md`. No other folder is offered, even when these
+  paths are taken.
+- **The branch is `docs/hld`**, the app's own. Reserve it: a ruleset that lets only the app
+  push to `docs/hld` and forbids force pushes and deletion keeps others' commits off it. A
+  repository whose default branch is `docs/hld`, or a `docs/hld` branch holding anyone
+  else's commits, is refused (`branch_not_mine`), and a branch called `docs` is in its way.
+
+### What is approved
+
+- **The frozen revision, exactly as posted.** The bytes published are those frozen at the
+  finish (or at a correction) and posted in Slack, never laid out again.
+- **Only once Slack has every file.** Approval is refused until Slack's worker has recorded
+  that all nine files of that very revision were uploaded unchanged. After a failed upload,
+  participants ask for the same files again and agree once they are all there. A record for
+  another revision does not count.
+- **On a later message.** The message that posted a revision cannot approve it.
+- **The plan.** Before asking for agreement, HLDie reads (and only reads) the repository:
+  the default branch and the app's branch pinned to exact commits, every path the set would
+  change, the app's pull request, and the root `catalog-info.yaml`. The approval is bound to
+  that plan. It is read again before anything is written, and any change (a new commit on the
+  default branch, a changed file, visibility, the pull request) drops the approval.
+- **The gates.** With several participants HLDie announces the plan and goes ahead on the
+  next message unless it objects. A public repository gets the warning **for every
+  revision**, even when the HLD names nobody new, and only plain agreement on the next message
+  counts. Another session's open pull request, or one closed unmerged, also needs plain
+  agreement. A correction while a request waits drops it first; the revision is posted with a
+  summary of what changed and needs agreement of its own.
+
+### Files already there
+
+A file at one of the nine paths whose bytes differ is overwritten only when a participant has
+said that it is an earlier version of this same design (`record_same_design`; no link to an
+earlier pull request is needed), or this session published that very file. The statement
+covers those files as they were when it was made: a file changed afterwards is not covered.
+Anything else, or anything that is not a plain file where a file or a folder must be, blocks
+**all nine**, and every such path is reported. Equal bytes are not an overwrite.
+
+### The catalog entry
+
+When the root `catalog-info.yaml` has one eligible Backstage `Component`, or several of which
+exactly one is named after the repository (the project-slug annotation does not choose),
+HLDie adds `docs/hld/catalog-info.yaml` to the same change: a `Resource` named
+`<component>-hld` of type `doc-hld`, with the component's owner and system and depending on
+it. Nothing else is copied. A missing, malformed, ambiguous or ineligible source leaves it
+out, and HLDie says why. So does a `docs/hld/catalog-info.yaml` that is something else: it is
+left untouched, and the nine Markdown files are still published. A failure to read the root
+catalog is a failure, not an omission.
+
+### How it is written
+
+One tree holding the whole set on top of the default branch, one commit, then one ref update:
+creating `docs/hld`, or moving it forward without force. The tree is checked to hold exactly
+the approved bytes and to change nothing else before any ref moves, and the refs are checked
+again just before. Only then is a pull request opened, or the open one is left to show the new
+head. No ref ever points at part of a set, so no pull request ever shows one. All nine files
+at the head match the Slack files byte for byte, including any already on the default branch
+and so absent from the diff. When the open pull request already holds the revision, HLDie
+links it and writes nothing; when the default branch already holds it, it says there is
+nothing to publish.
+
+### When it fails part-way
+
+HLDie reads, and does not write again. It says what it saw: whether `docs/hld` holds the
+whole new set, does not, or could not be seen; and whether a pull request is open. Staged Git
+objects nobody points at may be left; they are invisible and harmless. It never tries again by
+itself. The session keeps a receipt of each attempt, and the log's `publication` is
+`incomplete`. Asking again goes through every check again and reuses a complete branch.
+
+| HLDie says | The log's `publication` | What to do |
+| --- | --- | --- |
+| This HLD is for another repository | `other_repository` | Start a new session for that repository |
+| An HLD goes only to `docs/hld/` | `bad_path` | Nothing: there is no other path |
+| Slack has not confirmed every file | `not_delivered` | Ask for the files again, then agree |
+| It was only just posted | `too_soon` | Agree on a later message |
+| Files there could not be checked as this design's | `conflict` | A participant states they are, or a person moves them |
+| The repository changed after it was checked | `changed` | Ask again |
+| It did not complete | `incomplete` | Read what HLDie said was left; ask again when ready |
+
 ## How publishing is part of the agent
 
 The module `src/agent/publishing.py` adds two tools, its section of the guide
@@ -308,5 +401,7 @@ against GitHub: do that check once.
 | One publication, from its first check to its last write | 45 seconds | `src/common/common/github/app.py` |
 | Between two writes | 1 second, never in parallel | `src/common/common/github/app.py` |
 | A path | 200 characters, ending `.md`, not under `.github` or `.git` | `src/common/common/github/pulls.py` |
+| An HLD's paths and branch | `docs/hld/` and `docs/hld`, fixed | `src/agent/publish.py`, `src/common/common/github/hld.py` |
+| A root catalog read for an HLD | 64 KiB, 20 documents, no aliases | `src/agent/hld_catalog.py` |
 | Open pull requests for one document in one repository | 1 | The document's branch has one name |
 | What the session is about, in a title, a commit message, a branch and a path | 60 characters | `src/agent/publish.py` |
