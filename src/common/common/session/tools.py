@@ -45,7 +45,12 @@ READING_TOOLS = ("list_repository_files", "read_repository_file")
 REPOSITORY_TOOLS = READING_TOOLS + ("hold_finding",)
 # What stays on offer once a session has ended, besides the tools for its entries.
 AFTER_THE_END = ("add_open_question", "write_document", "remove_item")
-STATIC_TOOLS = (START,) + SESSION_TOOLS
+# The tools of a skill with an artifacts profile, which records design entries
+# against the sections of its templates in place of kinds of record.
+ENTRY_TOOLS = ("add_entry", "update_entry", "confirm_entry", "reopen_entry")
+REVISION_TOOL = "post_revised_hld"
+HLD_TOOLS = ENTRY_TOOLS + (REVISION_TOOL,)
+STATIC_TOOLS = (START,) + SESSION_TOOLS + HLD_TOOLS
 
 # What the model is told to do with a repository file once it has read it.
 AFTER_READING = (
@@ -79,6 +84,13 @@ def tools_for(record):
     if record is None:
         return (START,) + READING_TOOLS
     schema = record.schema
+    if schema.artifacts is not None:
+        if record.in_progress:
+            return tuple(t for t in SESSION_TOOLS if t != "add_open_question") + REPOSITORY_TOOLS + ENTRY_TOOLS
+        if record.finished:
+            return ((START,) + REPOSITORY_TOOLS + ENTRY_TOOLS
+                    + ("write_document", "remove_item", REVISION_TOOL))
+        return (START,) + REPOSITORY_TOOLS + ("write_document",)
     if record.in_progress:
         stage = schema.stage(record["stage"])
         filled = tuple(update_tool(kind) for kind in stage.fills if kind not in stage.records)
@@ -164,6 +176,31 @@ class Turn:
         self.documents.append({
             "filename": name, "title": render.title(session, kind), "markdown": markdown,
         })
+
+    def _attach_files(self, session, files):
+        """Attach an artifact set's files, in order, after anything attached before."""
+        profile = session.schema.artifacts
+        names = set(profile.names)
+        self.documents = [d for d in self.documents if d["filename"] not in names]
+        for name, markdown in files:
+            self.documents.append({
+                "filename": name, "title": render.artifact_title(session, profile.file(name)),
+                "markdown": markdown,
+            })
+
+    def _attach_notes(self, session):
+        self._attach(session, render.NOTES, render.facilitator_notes(session, self.agent_name))
+
+    def _attach_revision(self, session, revision, notes):
+        """Attach a frozen revision's exact bytes, and say what Slack must confirm it delivered."""
+        self._attach_files(session, [(f["name"], f["markdown"]) for f in revision["files"]])
+        if notes:
+            self._attach_notes(session)
+        self.delivery = {
+            "sessionId": revision["sessionId"], "revisionId": revision["id"],
+            "setDigest": revision["setDigest"],
+            "files": [{"filename": f["name"], "digest": f["digest"]} for f in revision["files"]],
+        }
 
     def _attach_documents(self, session, notes):
         repositories = rec.load_repositories(self.state)
@@ -360,6 +397,8 @@ class Turn:
             return "Dropped. Carry on with the session. If they ask again later, announce it afresh."
         if action == "skip_stage":
             return self._skipped(session)
+        if session.hld is not None:
+            return self._ended_with_files(session, action)
         self._attach_documents(session, notes=True)
         word = "finished" if action == "finish" else "abandoned"
         said = (
@@ -370,10 +409,48 @@ class Turn:
             said = " ".join([said] + [more(session) for more in self.after_finish])
         return said
 
+    def _ended_with_files(self, session, action):
+        """Post an artifact set at the end: frozen when finished, laid out as it stands when abandoned."""
+        if action == "finish":
+            revision = session.freeze_revision(render.artifact_files(session, self.agent_name))
+            self._attach_revision(session, revision, notes=True)
+            said = (
+                f"The session is finished. The {len(revision['files'])} files of the HLD and, "
+                "separately, the facilitator's notes are attached to this reply. Say so in a "
+                "sentence or two. Do not write them out."
+            )
+            return " ".join([said] + [more(session) for more in self.after_finish])
+        self._attach_files(session, render.artifact_files(session, self.agent_name))
+        self._attach_notes(session)
+        return ("The session is abandoned. The files as they stood and the facilitator's notes "
+                "are attached. Say so in a sentence. Do not write them out.")
+
+    def _write_files(self, session):
+        if session.in_progress:
+            self._attach_files(session, render.artifact_files(session, self.agent_name))
+            return (f"A draft of the {len(session.schema.artifacts.files)} files is attached, with "
+                    "missing, skipped and open items marked and without your notes. Say so. "
+                    "Do not write them out, and do not offer to publish a draft.")
+        if not session.finished:
+            self._attach_files(session, render.artifact_files(session, self.agent_name))
+            self._attach_notes(session)
+            return "The files as they stood when the session was abandoned, and the notes, are attached. Say so."
+        if session.hld["pendingCorrection"]:
+            raise Refused(
+                f"The HLD has changed since it was posted. Call {REVISION_TOOL} with a summary of "
+                "what changed, which posts the revised files."
+            )
+        revision = session.current_revision()
+        self._attach_revision(session, revision, notes=True)
+        return (f"The finished files ({revision['id']}), unchanged, and the notes are attached "
+                "again. Say so. Do not write them out.")
+
     @_answers
     @_changes
     def write_document(self, session) -> str:
         """Attach the written document to this reply as a file. Use when asked for the document."""
+        if session.hld is not None:
+            return self._write_files(session)
         self._attach_documents(session, notes=session.ended)
         if session.ended:
             return ("The document and the facilitator's notes are attached as files. "
@@ -491,6 +568,109 @@ class Turn:
     def _read_back(self, session, item):
         singular = session.schema.kinds[item["kind"]].singular
         return f"{item['id']}, {render.a(singular)}: {fields_line(session, item)}."
+
+    # --- the design entries of an artifact-set skill --------------------------
+
+    def _entry_read_back(self, session, entry):
+        slot = session.schema.artifacts.slot(entry["section"])
+        spec = session.schema.artifacts.file_of(entry["section"])
+        where = f"{render._text(slot.heading)} in {spec.name}"
+        kind = entry["kind"]
+        if entry["status"] == rec.CONFIRMED:
+            status = f"Confirmed by {render.confirmers(entry)}"
+        elif kind in rec.CONFIRMABLE:
+            status = "open until participants confirm it"
+        elif kind == "question":
+            status = "open"
+        else:
+            status = "recorded"
+        return f"{entry['id']} ({where}), {kind}, {status}: {entry['text']}"
+
+    def _entry_answer(self, session, entry):
+        said = (f"Recorded as {self._entry_read_back(session, entry)}. Say this back to the "
+                "participants in one line, with the identifier")
+        if entry["status"] == rec.CONFIRMED:
+            said += " and the names of those who confirmed it"
+        said += "."
+        if session.ended and session.finished:
+            said += (f" The finished HLD has changed: when the participants have made their "
+                     f"corrections, call {REVISION_TOOL} with a summary of what changed.")
+        return said
+
+    @_answers
+    @_changes
+    def add_entry(self, session, section: str, kind: str, text: str, links: list[str] = None) -> str:
+        """Record one thing a participant gave for a section of the HLD. Never one of your own.
+
+        Args:
+            section: The key of the section it belongs to, as listed in the session record.
+            kind: input for a fact or need they state; finding for a conclusion they reach; decision for a choice they make; risk for something that could go wrong; question for something nobody could answer or agree on.
+            text: What they said, shortened and tidied, with nothing added.
+            links: Identifiers of other entries it refers to, such as E2. Usually empty.
+        """
+        entry = session.add_entry(section, kind, text, self.speaker, self.message_id, links or ())
+        return self._entry_answer(session, entry)
+
+    @_answers
+    @_changes
+    def update_entry(self, session, id: str, text: str = "", section: str = "") -> str:
+        """Change an entry when a participant corrects it. A confirmed finding or decision whose words change is open again.
+
+        Args:
+            id: The entry's identifier, such as E3.
+            text: The new words, when they change.
+            section: The key of another section, when it belongs elsewhere.
+        """
+        return self._entry_answer(session, session.update_entry(id, text, section))
+
+    @_answers
+    @_changes
+    def confirm_entry(self, session, id: str, confirmed_by: list[str]) -> str:
+        """Record that participants confirmed a finding or a decision. Only when they said plainly that they agree.
+
+        Args:
+            id: The identifier of the finding or decision, such as E3.
+            confirmed_by: The names of every participant who said they agree, as the session record spells them. Never your own.
+        """
+        entry = session.confirm_entry(id, confirmed_by, self.agent_name)
+        return self._entry_answer(session, entry)
+
+    @_answers
+    @_changes
+    def reopen_entry(self, session, id: str) -> str:
+        """Make a confirmed finding or decision open again, when a participant disagrees with it.
+
+        Args:
+            id: The identifier of the finding or decision, such as E3.
+        """
+        entry = session.reopen_entry(id)
+        return f"{entry['id']} is open again. Say so, and that it needs the participants to confirm it."
+
+    @_answers
+    @_changes
+    def post_revised_hld(self, session, change_summary: str) -> str:
+        """Post all of the finished HLD's files again after the participants corrected it, as a new revision.
+
+        Args:
+            change_summary: One line saying what changed, from what the participants corrected.
+        """
+        if session.hld is None or not session.finished:
+            raise Refused("Only a finished HLD is revised. Before the finish, post a draft with write_document.")
+        if not session.hld["pendingCorrection"]:
+            current = session.current_revision()
+            raise Refused(f"Nothing has changed since {current['id']} was posted. To post it again, "
+                          "call write_document.")
+        summary = " ".join(str(change_summary or "").split())
+        if not summary:
+            raise Refused("Give a summary of what changed.")
+        session.hld["pendingPublication"] = None
+        revision = session.freeze_revision(render.artifact_files(session, self.agent_name), summary)
+        self._attach_revision(session, revision, notes=False)
+        return (
+            f"Posted the {len(revision['files'])} revised files as {revision['id']}. Say what "
+            f"changed: {summary} Any request to publish an earlier revision is cancelled; "
+            "publishing this one needs the participants' agreement afresh."
+        )
 
     # --- the tools made from session.yaml -------------------------------------
 
